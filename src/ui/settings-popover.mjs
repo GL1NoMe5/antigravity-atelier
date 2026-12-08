@@ -1173,7 +1173,33 @@ export function createSettingsPopover({
   opacityRow.appendChild(opacityLabel);
   opacityRow.appendChild(opacityControl);
 
-  // Row 3: Effort effects toggle
+  // Row 3: Message boxes toggle
+  const msgBoxesRow = document.createElement('div');
+  msgBoxesRow.className = 'at-setting-row';
+  const msgBoxesLabel = document.createElement('span');
+  msgBoxesLabel.id = `${uid}-message-boxes-label`;
+  msgBoxesLabel.className = 'at-setting-label';
+  msgBoxesLabel.textContent = 'Message boxes';
+  const msgBoxesControl = document.createElement('div');
+  msgBoxesControl.className = 'at-setting-control';
+  const msgBoxesSwitch = document.createElement('button');
+  msgBoxesSwitch.type = 'button';
+  msgBoxesSwitch.className = 'at-switch';
+  msgBoxesSwitch.dataset.setting = 'messageBoxes';
+  msgBoxesSwitch.setAttribute('role', 'switch');
+  msgBoxesSwitch.setAttribute('aria-labelledby', msgBoxesLabel.id);
+  const msgBoxesSwitchThumb = document.createElement('span');
+  msgBoxesSwitchThumb.className = 'at-switch-thumb';
+  msgBoxesSwitchThumb.setAttribute('aria-hidden', 'true');
+  msgBoxesSwitch.appendChild(msgBoxesSwitchThumb);
+  msgBoxesSwitch.addEventListener('click', () => {
+    commitPatch({ messageBoxes: !currentConfig.messageBoxes });
+  });
+  msgBoxesControl.appendChild(msgBoxesSwitch);
+  msgBoxesRow.appendChild(msgBoxesLabel);
+  msgBoxesRow.appendChild(msgBoxesControl);
+
+  // Row 4: Effort effects toggle
   const effortRow = document.createElement('div');
   effortRow.className = 'at-setting-row';
   const effortLabel = document.createElement('span');
@@ -1227,6 +1253,7 @@ export function createSettingsPopover({
 
   settingList.appendChild(bgRow);
   settingList.appendChild(opacityRow);
+  settingList.appendChild(msgBoxesRow);
   settingList.appendChild(effortRow);
   settingList.appendChild(spillRow);
   popover.appendChild(settingList);
@@ -1367,6 +1394,10 @@ export function createSettingsPopover({
     opacityRange.disabled = !bgEnabled;
     opacityRow.classList.toggle('is-disabled', !bgEnabled);
     opacityValue.textContent = formatPercent(currentConfig.asciiOpacity);
+
+    const msgBoxesEnabled = Boolean(currentConfig.messageBoxes);
+    msgBoxesSwitch.classList.toggle('is-on', msgBoxesEnabled);
+    msgBoxesSwitch.setAttribute('aria-checked', msgBoxesEnabled ? 'true' : 'false');
 
     const sliderEnabled = currentConfig.effortSlider;
     effortSwitch.classList.toggle('is-on', sliderEnabled);

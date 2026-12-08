@@ -77,6 +77,7 @@ test('schema v4: DEFAULT_CONFIG is scene-driven (no palette or mode keys) and VA
 
   assert.equal(DEFAULT_CONFIG.asciiScene, 'milkyway');
   assert.equal(DEFAULT_CONFIG.asciiOpacity, 0.9);
+  assert.equal(DEFAULT_CONFIG.messageBoxes, true);
   assert.equal(DEFAULT_CONFIG.effortSlider, true);
   assert.equal(DEFAULT_CONFIG.effortSpill, 0.85);
   assert.equal(DEFAULT_CONFIG.effortLevel, 'high');
@@ -115,6 +116,7 @@ test('schema v4: sanitizeConfig clamps numbers, strips legacy palette/mode clean
     mode: 'turbo',
     asciiScene: 'matrix',
     asciiOpacity: 2.75,
+    messageBoxes: 'nope',
     effortSlider: 'yes',
     effortSpill: -0.4,
     effortLevel: 'ultra',
@@ -126,6 +128,7 @@ test('schema v4: sanitizeConfig clamps numbers, strips legacy palette/mode clean
   assert.deepEqual(sanitized, {
     asciiScene: 'milkyway',
     asciiOpacity: 1,
+    messageBoxes: true,
     effortSlider: true,
     effortSpill: 0,
     effortLevel: 'high',
@@ -149,6 +152,7 @@ test('schema v4: mergeConfig applies valid partial patches and ignores deprecate
   const base = sanitizeConfig({
     asciiScene: 'underwater',
     asciiOpacity: 0.72,
+    messageBoxes: true,
     effortSlider: false,
     effortSpill: 0.4,
     effortLevel: 'xhigh',
@@ -158,6 +162,7 @@ test('schema v4: mergeConfig applies valid partial patches and ignores deprecate
   const merged = mergeConfig(base, {
     asciiScene: 'beach',
     asciiOpacity: 1.5,
+    messageBoxes: false,
     mode: 'chat', // deprecated key ignored
     palette: 'warm', // deprecated v1 key ignored
     effortLevel: 'low',
@@ -167,6 +172,7 @@ test('schema v4: mergeConfig applies valid partial patches and ignores deprecate
   assert.deepEqual(merged, {
     asciiScene: 'beach',
     asciiOpacity: 1,
+    messageBoxes: false,
     effortSlider: false,
     effortSpill: 0.4,
     effortLevel: 'low',
@@ -704,6 +710,7 @@ test('bundle-builder v2: DESTROY_EXPRESSION cleanly tears down mocked window/doc
   assert.ok(removedAttrs.includes('data-ag-scene'));
   assert.ok(removedAttrs.includes('data-ag-mode'));
   assert.ok(removedAttrs.includes('data-ag-effort-enabled'));
+  assert.ok(removedAttrs.includes('data-ag-message-boxes'));
 });
 
 /* -------------------------------------------------------------------------- */

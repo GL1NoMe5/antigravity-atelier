@@ -101,6 +101,7 @@ export const DESTROY_EXPRESSION = `(() => {
         root.removeAttribute('data-ag-scene');
         root.removeAttribute('data-ag-mode');
         root.removeAttribute('data-ag-effort-enabled');
+        root.removeAttribute('data-ag-message-boxes');
         root.removeAttribute('data-ag-reduced-motion');
         root.removeAttribute('data-ag-palette');
       }
@@ -533,6 +534,7 @@ ${compiledModules}
     const root = document.documentElement;
     if (!root) return;
     const effortFlag = currentConfig.effortSlider ? '1' : '0';
+    const messageBoxesFlag = currentConfig.messageBoxes ? '1' : '0';
     if (root.getAttribute('data-ag-atelier') !== '1') {
       root.setAttribute('data-ag-atelier', '1');
     }
@@ -541,6 +543,9 @@ ${compiledModules}
     }
     if (root.getAttribute('data-ag-effort-enabled') !== effortFlag) {
       root.setAttribute('data-ag-effort-enabled', effortFlag);
+    }
+    if (root.getAttribute('data-ag-message-boxes') !== messageBoxesFlag) {
+      root.setAttribute('data-ag-message-boxes', messageBoxesFlag);
     }
     if (root.hasAttribute('data-ag-mode')) {
       root.removeAttribute('data-ag-mode');
@@ -1181,6 +1186,7 @@ ${compiledModules}
       root.removeAttribute('data-ag-scene');
       root.removeAttribute('data-ag-mode');
       root.removeAttribute('data-ag-effort-enabled');
+      root.removeAttribute('data-ag-message-boxes');
       root.removeAttribute('data-ag-reduced-motion');
       root.removeAttribute('data-ag-palette');
     }

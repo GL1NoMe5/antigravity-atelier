@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-ag-atelier="1" data-ag-scene="milkyway" data-ag-effort-enabled="1">
+<html lang="en" data-ag-atelier="1" data-ag-scene="milkyway" data-ag-effort-enabled="1" data-ag-message-boxes="1">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -1308,6 +1308,11 @@
         patch.reducedMotion = rm === '1' || rm === 'true';
         hasExplicitConfigParam = true;
       }
+      if (params.has('messageBoxes') || params.has('boxes')) {
+        const mb = params.get('messageBoxes') ?? params.get('boxes');
+        patch.messageBoxes = mb !== '0' && mb !== 'false';
+        hasExplicitConfigParam = true;
+      }
 
       const menuParam = params.get('menu');
       return {
@@ -1355,6 +1360,7 @@
       rootEl.setAttribute('data-ag-atelier', '1');
       rootEl.setAttribute('data-ag-scene', cfg.asciiScene);
       rootEl.setAttribute('data-ag-effort-enabled', cfg.effortSlider ? '1' : '0');
+      rootEl.setAttribute('data-ag-message-boxes', cfg.messageBoxes ? '1' : '0');
       if (cfg.reducedMotion) {
         rootEl.setAttribute('data-ag-reduced-motion', '1');
       } else {
@@ -1366,6 +1372,7 @@
       rootEl.removeAttribute('data-ag-atelier');
       rootEl.removeAttribute('data-ag-scene');
       rootEl.removeAttribute('data-ag-effort-enabled');
+      rootEl.removeAttribute('data-ag-message-boxes');
       rootEl.removeAttribute('data-ag-reduced-motion');
     }
 

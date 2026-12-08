@@ -4,7 +4,7 @@
 
 <br/>
 
-<img src="docs/readme/banner.svg" width="100%" alt="Antigravity Atelier · Quiet-Luxury Visual Layer for Google Antigravity" />
+<img src="docs/readme/hero-card.png" width="100%" alt="Antigravity Atelier · Quiet-Luxury Visual Layer for Google Antigravity" />
 
 <a href="#-features"><img src="https://readme-typing-svg.demolab.com?font=Cormorant+Garamond&weight=600&size=24&duration=3200&pause=1100&color=A494F6&center=true&vCenter=true&width=680&lines=Three+living+3D+ASCII+worlds+inside+your+workspace.;Translucent+liquid+glass%2C+effortless+readability.;Zero+RPC%2C+zero+host+patches%2C+zero+ban+risk.;One+click+to+install.+One+click+back+to+stock." alt="Three living 3D ASCII worlds inside your workspace." /></a>
 
@@ -45,7 +45,7 @@ Built on pure Node.js ESM (`>= 22.0.0`) with **zero external npm dependencies**,
 <br/>
 
 <img src="docs/readme/icons/glass.svg" width="22" align="top" alt="" /> **Scene-Driven Liquid Glass**<br/>
-<sub>The active scene automatically drives the entire workspace palette, frosted optical materiality, syntax highlighting, and WCAG AA contrast — including translucent daylight glass on Beach.</sub>
+<sub>The active scene drives the full palette, optical frosted glass message boxes across Milky Way, Underwater, and Beach (toggleable in Settings), syntax highlighting, and WCAG AA contrast.</sub>
 
 <br/>
 
@@ -55,7 +55,7 @@ Built on pure Node.js ESM (`>= 22.0.0`) with **zero external npm dependencies**,
 <br/>
 
 <img src="docs/readme/icons/popover.svg" width="22" align="top" alt="" /> **Compact Settings Popover**<br/>
-<sub>Floating macOS-style panel with cached HiDPI live 3D scene thumbnails, background opacity and effect intensity sliders, and instant switching.</sub>
+<sub>Floating macOS-style panel with cached HiDPI live 3D scene thumbnails, background opacity, toggleable message boxes, effect intensity sliders, and instant switching.</sub>
 
 </td>
 <td width="50%" valign="top">

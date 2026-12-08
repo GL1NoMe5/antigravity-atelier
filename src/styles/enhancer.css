@@ -432,44 +432,43 @@ html[data-ag-atelier="1"][data-ag-scene="beach"] {
 }
 
 /* Beach keeps the sunlit tropical cove crystal clear (zero fog scrim);
-   assistant turns, user bubbles & action toolbars float on true translucent frosted liquid glass
-   so ocean/sunlight shimmer through softly while deep obsidian-navy ink stays razor-sharp. */
+   when translucent message boxes are enabled, dark scenes also soften their central scrim
+   so starlight, aurora, and reef caustics glow vividly around frosted message cards. */
 [data-ag-atelier="1"][data-ag-scene="beach"] .agy-shell.flex-col > .at-ascii-scrim {
   opacity: 0;
   background: none;
 }
 
-[data-ag-atelier="1"][data-ag-scene="beach"] [data-testid="agent-response"]:not(:empty) {
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.56) 0%, rgba(242, 249, 252, 0.44) 100%) !important;
-  -webkit-backdrop-filter: blur(18px) saturate(145%) brightness(1.06) !important;
-  backdrop-filter: blur(18px) saturate(145%) brightness(1.06) !important;
-  border: 1px solid rgba(255, 255, 255, 0.56) !important;
+[data-ag-atelier="1"][data-ag-message-boxes="1"]:not([data-ag-scene="beach"]) .agy-shell.flex-col > .at-ascii-scrim {
+  opacity: 0.42;
+}
+
+/* Scene-calibrated translucent frosted liquid-glass message boxes (Milky Way, Underwater, Beach, Off) */
+[data-ag-atelier="1"][data-ag-message-boxes="1"] [data-testid="agent-response"]:not(:empty) {
+  background: var(--at-msg-box-bg) !important;
+  -webkit-backdrop-filter: var(--at-msg-box-filter) !important;
+  backdrop-filter: var(--at-msg-box-filter) !important;
+  border: 1px solid var(--at-msg-box-border) !important;
   border-radius: 14px !important;
   padding: 16px 20px !important;
   margin-top: 8px;
   margin-bottom: 8px;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.80),
-    0 12px 32px rgba(10, 52, 82, 0.11),
-    0 2px 6px rgba(10, 52, 82, 0.06) !important;
+  box-shadow: var(--at-msg-box-shadow) !important;
 }
 
-[data-ag-atelier="1"][data-ag-scene="beach"] [data-testid="user-message-bubble"] {
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.62) 0%, rgba(242, 249, 252, 0.48) 100%) !important;
-  -webkit-backdrop-filter: blur(16px) saturate(142%) brightness(1.05) !important;
-  backdrop-filter: blur(16px) saturate(142%) brightness(1.05) !important;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.84),
-    0 8px 22px rgba(10, 52, 82, 0.10) !important;
+[data-ag-atelier="1"][data-ag-message-boxes="1"] [data-testid="user-message-bubble"] {
+  background: var(--at-msg-box-user-bg) !important;
+  -webkit-backdrop-filter: var(--at-msg-box-filter) !important;
+  backdrop-filter: var(--at-msg-box-filter) !important;
+  border: 1px solid var(--at-msg-box-border) !important;
+  box-shadow: var(--at-msg-box-user-shadow) !important;
 }
 
-[data-ag-atelier="1"][data-ag-scene="beach"] .agy-user-bubble-frame {
-  background: rgba(255, 255, 255, 0.58) !important;
+[data-ag-atelier="1"][data-ag-message-boxes="1"] .agy-user-bubble-frame {
+  background: var(--at-msg-box-user-frame-bg) !important;
 }
 
-[data-ag-atelier="1"][data-ag-scene="beach"] [data-testid="cascade-system-message-toolbar"] {
+[data-ag-atelier="1"][data-ag-message-boxes="1"] [data-testid="cascade-system-message-toolbar"] {
   display: inline-flex !important;
   flex-direction: column !important;
   align-items: flex-start !important;
@@ -479,36 +478,32 @@ html[data-ag-atelier="1"][data-ag-scene="beach"] {
   margin-top: 6px !important;
   padding: 5px 10px !important;
   border-radius: 12px !important;
-  background: rgba(248, 252, 254, 0.68) !important;
-  -webkit-backdrop-filter: blur(14px) saturate(140%) brightness(1.05) !important;
-  backdrop-filter: blur(14px) saturate(140%) brightness(1.05) !important;
-  border: 1px solid rgba(255, 255, 255, 0.62) !important;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.82),
-    0 4px 12px rgba(10, 52, 82, 0.08) !important;
+  background: var(--at-msg-box-toolbar-bg) !important;
+  -webkit-backdrop-filter: var(--at-msg-box-toolbar-filter) !important;
+  backdrop-filter: var(--at-msg-box-toolbar-filter) !important;
+  border: 1px solid var(--at-msg-box-toolbar-border) !important;
+  box-shadow: var(--at-msg-box-toolbar-shadow) !important;
   color: var(--at-text) !important;
 }
 
-[data-ag-atelier="1"][data-ag-scene="beach"] [data-testid="cascade-system-message-toolbar"] > div {
+[data-ag-atelier="1"][data-ag-message-boxes="1"] [data-testid="cascade-system-message-toolbar"] > div {
   padding-top: 0 !important;
   margin-left: 0 !important;
   margin-right: 0 !important;
 }
 
-[data-ag-atelier="1"][data-ag-scene="beach"] [data-testid="user-message-actions"] {
+[data-ag-atelier="1"][data-ag-message-boxes="1"] [data-testid="user-message-actions"] {
   display: inline-flex !important;
   width: fit-content !important;
   align-items: center !important;
   margin-top: 4px !important;
   padding: 3px 8px !important;
   border-radius: 10px !important;
-  background: rgba(248, 252, 254, 0.68) !important;
-  -webkit-backdrop-filter: blur(14px) saturate(140%) brightness(1.05) !important;
-  backdrop-filter: blur(14px) saturate(140%) brightness(1.05) !important;
-  border: 1px solid rgba(255, 255, 255, 0.62) !important;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.82),
-    0 4px 12px rgba(10, 52, 82, 0.08) !important;
+  background: var(--at-msg-box-toolbar-bg) !important;
+  -webkit-backdrop-filter: var(--at-msg-box-toolbar-filter) !important;
+  backdrop-filter: var(--at-msg-box-toolbar-filter) !important;
+  border: 1px solid var(--at-msg-box-toolbar-border) !important;
+  box-shadow: var(--at-msg-box-toolbar-shadow) !important;
   color: var(--at-text) !important;
 }
 
@@ -1236,6 +1231,11 @@ html[data-ag-atelier="1"][data-ag-scene="beach"] {
   flex-shrink: 0;
 }
 
+[data-ag-atelier="1"] .at-switch:focus-visible {
+  outline: 2px solid var(--at-focus-ring);
+  outline-offset: 3px;
+}
+
 [data-ag-atelier="1"] .at-switch-thumb {
   position: absolute;
   top: 1px;
@@ -1459,6 +1459,24 @@ html[data-ag-atelier="1"][data-ag-scene="beach"] {
   line-height: 1.66;
   letter-spacing: -0.005em;
   text-shadow: none;
+}
+
+[data-ag-atelier="1"][data-ag-message-boxes="0"] .at-msg-assistant {
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  border-color: transparent;
+  box-shadow: none;
+  padding-left: 4px;
+  padding-right: 4px;
+}
+
+[data-ag-atelier="1"][data-ag-message-boxes="0"] .at-msg-user {
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  border-color: var(--at-hairline-subtle);
+  box-shadow: none;
 }
 
 [data-ag-atelier="1"] .at-msg-assistant p {
@@ -2491,6 +2509,40 @@ html[data-ag-atelier="1"][data-ag-scene="beach"] {
     --at-glass-tint-chrome: rgba(235, 240, 241, 0.97);
     --at-glass-tint-strong: rgba(243, 241, 235, 0.98);
     --at-glass-tint-popover: rgba(245, 243, 237, 0.99);
+  }
+}
+
+@media (forced-colors: active) {
+  [data-ag-atelier="1"] .at-switch {
+    background: Canvas;
+    border: 2px solid ButtonText;
+    box-shadow: none;
+  }
+
+  [data-ag-atelier="1"] .at-switch.is-on,
+  [data-ag-atelier="1"] .at-switch[aria-checked="true"] {
+    background: Highlight;
+    border-color: Highlight;
+  }
+
+  [data-ag-atelier="1"] .at-switch-thumb {
+    background: ButtonText;
+    box-shadow: none;
+  }
+
+  [data-ag-atelier="1"] .at-switch.is-on .at-switch-thumb,
+  [data-ag-atelier="1"] .at-switch[aria-checked="true"] .at-switch-thumb {
+    background: HighlightText;
+  }
+
+  [data-ag-atelier="1"][data-ag-message-boxes="1"] [data-testid="agent-response"]:not(:empty),
+  [data-ag-atelier="1"][data-ag-message-boxes="1"] [data-testid="user-message-bubble"],
+  [data-ag-atelier="1"][data-ag-message-boxes="1"] [data-testid="cascade-system-message-toolbar"],
+  [data-ag-atelier="1"][data-ag-message-boxes="1"] [data-testid="user-message-actions"] {
+    background: Canvas !important;
+    color: CanvasText !important;
+    border: 1px solid CanvasText !important;
+    box-shadow: none !important;
   }
 }
 

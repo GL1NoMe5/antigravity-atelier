@@ -21,6 +21,7 @@ export const SCENE_PALETTE_MAP = Object.freeze({
 export const DEFAULT_CONFIG = Object.freeze({
   asciiScene: 'milkyway',
   asciiOpacity: 0.90,
+  messageBoxes: true,
   effortSlider: true,
   effortSpill: 0.85,
   effortLevel: 'high',
@@ -68,6 +69,7 @@ function sanitizeWithFallback(raw, fallback) {
   return {
     asciiScene: resolveScene(source, fallback.asciiScene),
     asciiOpacity: pickUnitFloat(source.asciiOpacity, fallback.asciiOpacity),
+    messageBoxes: pickBoolean(source.messageBoxes, fallback.messageBoxes),
     effortSlider: pickBoolean(source.effortSlider, fallback.effortSlider),
     effortSpill: pickUnitFloat(source.effortSpill, fallback.effortSpill),
     effortLevel: pickEnum(source.effortLevel, VALID_EFFORT_LEVELS, fallback.effortLevel),
