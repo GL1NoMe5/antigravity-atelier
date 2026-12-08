@@ -4,7 +4,7 @@
 
 <br/>
 
-<img src="docs/readme/hero-card.png" width="100%" alt="Antigravity Atelier · Quiet-Luxury Visual Layer for Google Antigravity" />
+<img src="docs/readme/banner.jpg" width="100%" alt="Antigravity Atelier · Quiet-Luxury Visual Layer for Google Antigravity" />
 
 <a href="#-features"><img src="https://readme-typing-svg.demolab.com?font=Cormorant+Garamond&weight=600&size=24&duration=3200&pause=1100&color=A494F6&center=true&vCenter=true&width=680&lines=Three+living+3D+ASCII+worlds+inside+your+workspace.;Translucent+liquid+glass%2C+effortless+readability.;Zero+RPC%2C+zero+host+patches%2C+zero+ban+risk.;One+click+to+install.+One+click+back+to+stock." alt="Three living 3D ASCII worlds inside your workspace." /></a>
 
