@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+  <title>Starlight aurora</title>
+  <defs>
+    <linearGradient id="au1" x1="0" y1="1" x2="1" y2="0"><stop stop-color="#45D5CC"/><stop offset=".55" stop-color="#A494F6"/><stop offset="1" stop-color="#E098FF"/></linearGradient>
+    <linearGradient id="au2" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#7EE8DA" stop-opacity=".85"/><stop offset="1" stop-color="#8A76F0" stop-opacity=".25"/></linearGradient>
+  </defs>
+  <circle cx="60" cy="60" r="46" fill="#131729" stroke="#313A61" stroke-width="2"/>
+  <path d="M26 74C38 42 54 68 68 42C78 24 88 32 94 46C84 48 76 62 66 72C52 86 38 66 26 74Z" fill="url(#au1)" opacity=".88"/>
+  <path d="M30 82C46 56 64 78 90 54" fill="none" stroke="url(#au2)" stroke-width="5" stroke-linecap="round"/>
+  <path d="M40 34L42 39L47 41L42 43L40 48L38 43L33 41L38 39Z" fill="#E4DEFF"/>
+  <circle cx="78" cy="78" r="2" fill="#45D5CC"/>
+</svg>

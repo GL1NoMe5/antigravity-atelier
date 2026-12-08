@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+  <title>Zero-ban-risk Atelier crest</title>
+  <defs>
+    <linearGradient id="sh1" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#A494F6"/><stop offset=".5" stop-color="#45D5CC"/><stop offset="1" stop-color="#80D0FF"/></linearGradient>
+  </defs>
+  <circle cx="60" cy="60" r="46" fill="#131729" stroke="#313A61" stroke-width="2"/>
+  <path d="M60 24L88 35V58C88 76 76 89 60 96C44 89 32 76 32 58V35Z" fill="#1B213A" stroke="url(#sh1)" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M47 59L56 68L75 48" fill="none" stroke="#6AF0E4" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

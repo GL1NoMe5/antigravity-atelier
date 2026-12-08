@@ -1,128 +1,264 @@
-# Antigravity Atelier
+<div align="center">
 
-**Zero-RPC, zero-ban-risk visual layer for Google Antigravity Desktop App (v0.4).**
+<img src="docs/readme/decor/moon.svg" height="44" alt="Milky Way" />&nbsp;<img src="docs/readme/decor/aurora.svg" height="44" alt="Aurora" />&nbsp;<img src="docs/readme/decor/campfire.svg" height="44" alt="Campfire" />&nbsp;<img src="docs/readme/decor/manta.svg" height="44" alt="Manta Ray" />&nbsp;<img src="docs/readme/decor/jellyfish.svg" height="44" alt="Jellyfish" />&nbsp;<img src="docs/readme/decor/palm.svg" height="44" alt="Palm" />&nbsp;<img src="docs/readme/decor/sailboat.svg" height="44" alt="Sailboat" />&nbsp;<img src="docs/readme/decor/prism.svg" height="44" alt="Glass Prism" />&nbsp;<img src="docs/readme/decor/shield.svg" height="44" alt="Zero Ban Risk" />
 
-Built on pure Node.js ESM (`>= 22.0.0`) with **zero external npm dependencies** and **zero outbound network requests**.
+<br/>
 
----
+<img src="docs/readme/banner.svg" width="100%" alt="Antigravity Atelier · Quiet-Luxury Visual Layer for Google Antigravity" />
 
-## Features
+<a href="#-features"><img src="https://readme-typing-svg.demolab.com?font=Cormorant+Garamond&weight=600&size=24&duration=3200&pause=1100&color=A494F6&center=true&vCenter=true&width=680&lines=Three+living+3D+ASCII+worlds+inside+your+workspace.;Translucent+liquid+glass%2C+effortless+readability.;Zero+RPC%2C+zero+host+patches%2C+zero+ban+risk.;One+click+to+install.+One+click+back+to+stock." alt="Three living 3D ASCII worlds inside your workspace." /></a>
 
-- **Scene-Driven Quiet-Luxury Palette**
-  - The active living scene automatically drives the entire workspace color system, optical glass materiality, and syntax highlighting through `data-ag-scene`, maintaining WCAG AA (>= 4.5:1) contrast across all four states:
-    - **Milky Way** (`milkyway`, default): high-altitude obsidian (`#0D0F18`) paired with Starlight Iris (`#A494F6`).
-    - **Underwater** (`underwater`): deep pelagic marine (`#09151C`) paired with bioluminescent aqua (`#45D5CC`).
-    - **Beach** (`beach`): soft daylight light mode in coastal linen and travertine glass (`#EAF0F1` / `#F3F1EB`, glare-free surfaces) paired with coastal teal (`#087292`).
-    - **Off** (`off`): anodized carbon studio (`#121216`) at `0 FPS`.
-- **Fast 3D WebGL2 ASCII Scenes**
-  - Asynchronous parallel shader compilation (`KHR_parallel_shader_compile`) with background pre-warming for instantaneous scene switching, anchored camera without pointer parallax, cell-matched FBO rendering, and adaptive frame pacing (`24 FPS` focused, throttled when unfocused, `0 FPS` when hidden, `off`, or `prefers-reduced-motion`):
-    - **Underwater:** calm pelagic reef, coral arch, gliding manta ray, soft caustic sun shafts, drifting jellyfish, and golden reef fish.
-    - **Beach (light mode):** zenith midday sun with soft clouds, turquoise lagoon with a white sailboat, clean open horizon, coastal surf, warm sand, sculpted palms, and translucent frosted liquid-glass surfaces.
-    - **Milky Way:** galactic core and dust rift, crescent moon, subtle aurora, alpine peaks with pine treeline, glowing campfire tent, and mountain lake reflection.
-- **Functional Precision Glass Effort Slider**
-  - Full `0%–100%` track travel with dynamic stops (`2–4`) driven strictly by the real native reasoning-effort options exposed by the active model (`Low` Frost, `Medium` Liquid, `High` Vapor, `Extra High` Cosmos with prismatic Codex Ultra opal ribbon; `Extra High` is automatically omitted on models without xhigh support). The composer model trigger badge mirrors the active effort ink.
-- **Compact Settings Popover & 1-Click Lossless Revert**
-  - macOS-style floating popover with cached HiDPI live scene thumbnails, `Live background`, `Background opacity`, `Effort effects`, `Effect intensity`, and 1-click **Uninstall & restore stock** (`node src/cli/remove.mjs`), which immediately strips `[data-ag-atelier="1"]`, stops watchers, and restores stock Antigravity UI without restarting.
-- **Lean Runtime Injection**
-  - Safe CSS payload compaction at bundle time, Atelier-owned mutation filtering in `MutationObserver`, coalesced DOM reconciliation, and debounced atomic config persistence.
+![Windows](https://img.shields.io/badge/Windows-10_/_11-4b5378?style=for-the-badge&logo=windows&logoColor=white)
+![Node.js](https://img.shields.io/badge/Node.js-22+-3f5e5a?style=for-the-badge&logo=nodedotjs&logoColor=white)
+![WebGL2](https://img.shields.io/badge/WebGL2-GLSL-5a5182?style=for-the-badge&logo=webgl&logoColor=white)
+![Zero Dependencies](https://img.shields.io/badge/Dependencies-Zero-2c6b7a?style=for-the-badge)
+![Zero Ban Risk](https://img.shields.io/badge/Ban_Risk-Zero-3d6a5c?style=for-the-badge)
 
----
+**[Features](#-features)** &nbsp;•&nbsp; **[Quick Setup](#-quick-setup)** &nbsp;•&nbsp; **[Screenshots](#-screenshots)** &nbsp;•&nbsp; **[How It Works](#-how-it-works)** &nbsp;•&nbsp; **[FAQ](#-faq)**
 
-## Quickstart
+<br/>
 
-### 1. Interactive Visual Workbench (no Antigravity install required)
+<img src="docs/screenshots/hero-milkyway.png" width="100%" alt="Antigravity Atelier — Milky Way living 3D ASCII scene and obsidian glass workspace" />
+<sub><i>Milky Way obsidian sky: crescent moon, galactic dust rift, campfire tent, alpine lake reflection, and quiet-luxury glass UI</i></sub>
 
-Launch the local loopback server (`127.0.0.1:4173`) to preview and interact with all live `src/` modules:
+</div>
+
+<br/>
+
+## <img src="docs/readme/icons/prism.svg" width="30" align="top" alt="" /> What Is It
+
+**Antigravity Atelier** is a tactile, quiet-luxury visual layer for the **Google Antigravity Desktop App**. It pairs real-time 3D WebGL2 ASCII environments with scene-driven liquid glass surfaces, a precision elemental reasoning-effort slider, and a compact live-preview settings popover.
+
+Built on pure Node.js ESM (`>= 22.0.0`) with **zero external npm dependencies**, **zero outbound network requests**, and **zero host binary or database modifications** — everything stays strictly local and reverts to stock UI in one click.
+
+<br/>
+
+## <img src="docs/readme/icons/sparkles.svg" width="30" align="top" alt="" /> Features
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+<img src="docs/readme/icons/milkyway.svg" width="22" align="top" alt="" /> **3D WebGL2 ASCII Scenes**<br/>
+<sub>Milky Way (crescent moon, aurora, campfire tent), calm Underwater reef (manta ray, jellyfish, coral arch), sunlit Beach (lagoon, sailboat, palms), and Off studio carbon.</sub>
+
+<br/>
+
+<img src="docs/readme/icons/glass.svg" width="22" align="top" alt="" /> **Scene-Driven Liquid Glass**<br/>
+<sub>The active scene automatically drives the entire workspace palette, frosted optical materiality, syntax highlighting, and WCAG AA contrast — including translucent daylight glass on Beach.</sub>
+
+<br/>
+
+<img src="docs/readme/icons/slider.svg" width="22" align="top" alt="" /> **Elemental Effort Slider**<br/>
+<sub>Dynamic 2–4 native reasoning stops (Frost, Liquid, Vapor, Cosmos Ultra) with a seamless prismatic opal ribbon, mirrored trigger badge, and stay-open Thinking Effort submenu.</sub>
+
+<br/>
+
+<img src="docs/readme/icons/popover.svg" width="22" align="top" alt="" /> **Compact Settings Popover**<br/>
+<sub>Floating macOS-style panel with cached HiDPI live 3D scene thumbnails, background opacity and effect intensity sliders, and instant switching.</sub>
+
+</td>
+<td width="50%" valign="top">
+
+<img src="docs/readme/icons/wizard.svg" width="22" align="top" alt="" /> **Local GUI Setup Wizard**<br/>
+<sub>Double-click <code>Atelier Setup.cmd</code> for a clean <code>127.0.0.1</code> browser installer with 1-click setup, lossless shortcut patching, watcher toggle, and live Antigravity status.</sub>
+
+<br/>
+
+<img src="docs/readme/icons/bolt.svg" width="22" align="top" alt="" /> **Adaptive GPU Pacing**<br/>
+<sub>Parallel shader compilation (<code>KHR_parallel_shader_compile</code>), cell-matched FBO rendering, 24 FPS focused, throttled unfocused, and 0 FPS when hidden, off, or reduced-motion.</sub>
+
+<br/>
+
+<img src="docs/readme/icons/shield.svg" width="22" align="top" alt="" /> **Zero-Ban-Risk Architecture**<br/>
+<sub>Zero internal RPC calls, zero <code>app.asar</code> or SQLite edits, zero credential reads, zero external URLs, and a strict loopback-only CDP allowlist (<code>Page.*</code>, <code>Runtime.*</code>, <code>Target.*</code>).</sub>
+
+<br/>
+
+<img src="docs/readme/icons/revert.svg" width="22" align="top" alt="" /> **1-Click Lossless Revert**<br/>
+<sub>Restore stock Antigravity UI in place from Settings, Setup Wizard, or CLI — strips all injected DOM attributes, stops watchers, and restores shortcut backups without restarting.</sub>
+
+</td>
+</tr>
+</table>
+
+<br/>
+
+## <img src="docs/readme/icons/download.svg" width="30" align="top" alt="" /> Quick Setup
+
+> [!TIP]
+> Requires **Windows 10/11** and **Node.js 22+**. No `npm install` step — zero third-party dependencies.
+
+**1.** Clone or download this repository:
 
 ```powershell
-node workbench/server.mjs
-# or via npm: npm.cmd run workbench
+git clone https://github.com/GL1NoMe5/antigravity-atelier.git
+cd antigravity-atelier
 ```
 
-The server prints `WORKBENCH_URL=http://127.0.0.1:4173`. Query parameters let you jump straight into any state:
+**2.** Double-click **`Atelier Setup.cmd`** (or run `npm run setup`) to launch the local `127.0.0.1` Setup & Uninstall Wizard in your browser.
+
+**3.** Click **Install & Start Atelier** — shortcuts are patched losslessly with backup, the lightweight watcher runs in the background, and Atelier attaches automatically whenever Antigravity opens.
+
+<details>
+<summary><b>CLI Commands & Interactive Visual Workbench</b></summary>
+
+<br/>
+
+Preview every scene, effort level, and UI surface in any browser without touching your Antigravity installation:
+
+```powershell
+# Launch the Interactive Visual Workbench at http://127.0.0.1:4173
+node workbench/server.mjs
+```
+
+Jump straight into any Workbench preset via query parameters:
 
 ```text
 http://127.0.0.1:4173/?scene=milkyway&menu=open&effort=xhigh
 http://127.0.0.1:4173/?scene=underwater&effort=medium
-http://127.0.0.1:4173/?scene=beach&menu=open&effort=high
+http://127.0.0.1:4173/?scene=beach&effort=high
 ```
 
-Supported query parameters:
-- `scene`: `milkyway` | `underwater` | `beach` | `off`
-- `menu`: `open` (opens the model panel and effort slider on boot)
-- `effort`: `low` | `medium` | `high` | `xhigh`
-- `model`: `neon` | `carbon` | `hydrogen` | `sonnet` | `opus`
-- `reducedMotion`: `1` | `true`
-
-### 2. Install & Uninstall (GUI Setup Wizard or CLI)
-
-**Easiest way (Windows):** double-click **`Atelier Setup.cmd`** in the project root (or run `npm run setup`) to open the local `127.0.0.1` Setup & Uninstall GUI in your browser — 1-click install, shortcut toggle, watcher start/stop, live Antigravity connection status, and 1-click lossless stock revert.
-
-**CLI alternative:**
+CLI install, background watcher, revert, and automated verification:
 
 ```powershell
-# Launch local GUI Setup Wizard
-npm run setup
-
-# Or install directly via CLI (--start, --status, --dry-run, --no-shortcuts, --json)
+# Install directly via CLI and start the background watcher
 node src/cli/install.mjs --start
 
-# Inspect installation and CDP status without modifying files
+# Check installation, shortcuts, and live CDP status (read-only)
 node src/cli/install.mjs --status
 
-# Start or stop the set-and-forget background watch daemon
+# Start or stop the set-and-forget background watcher
 npm run start:atelier
 npm run stop:atelier
 
-# Or double-click the generated launcher inside the plugin folder:
-# ~/.gemini/config/plugins/antigravity-atelier/Start Antigravity Atelier.cmd
-
-# One-shot live injection into open Antigravity windows
-node src/runtime/injector.mjs
-```
-
-User configuration is stored locally at `~/.gemini/config/antigravity-atelier.json` (`0600`), and background watcher logs write to `~/.gemini/config/antigravity-atelier-watch.log` (automatically removed on uninstall).
-
-### 3. 1-Click Revert & Uninstall
-
-- **From the UI:** open **Settings** -> **Uninstall & restore stock** -> **Yes, restore**.
-- **From the CLI:**
-
-```powershell
+# 1-click lossless revert to stock Antigravity UI (supports --dry-run)
 node src/cli/remove.mjs
-# Preview all revert actions without modifying anything:
-node src/cli/remove.mjs --dry-run
-```
 
----
-
-## Zero-Ban-Risk Security Architecture
-
-- **Zero RPC:** never invokes internal Antigravity or Google backend services.
-- **Zero Host File Patching:** `app.asar`, application binaries, `state.vscdb`, and conversation databases are never touched.
-- **Zero Credential Access:** never reads auth tokens, cookies, or OS credential stores.
-- **Zero Outbound Network:** all styles, fonts, and vectors are local; no external CDN URLs or fetches.
-- **Loopback Only:** both the Workbench server and CDP client connect strictly to `127.0.0.1` with a narrow CDP allowlist (`Page.*`, `Runtime.*`, `Target.*`).
-- **Scoped CSS & Clean Bundle:** all styling lives under `[data-ag-atelier="1"]`; zero `eval()` or `new Function()`.
-
----
-
-## Verification
-
-```powershell
+# Run all 28 security invariant and unit tests
 node --test test/security-invariants.test.mjs test/unit.test.mjs
 ```
 
+</details>
+
+<br/>
+
+## <img src="docs/readme/icons/gallery.svg" width="30" align="top" alt="" /> Screenshots
+
+<div align="center">
+
+<img src="docs/screenshots/effort-showcase.png" width="100%" alt="Precision Glass Elemental Effort Slider on Extra High Cosmos Ultra" />
+<sub><b>Precision Glass Elemental Effort Slider · Extra High (Cosmos Ultra) with seamless prismatic ribbon</b></sub>
+
+<br/><br/>
+
+<table>
+<tr>
+<td width="50%"><img src="docs/screenshots/beach-light.png" alt="Beach translucent liquid-glass light mode" /><p align="center"><sub><b>Beach · Translucent Liquid Glass</b></sub></p></td>
+<td width="50%"><img src="docs/screenshots/underwater-reef.png" alt="Underwater pelagic reef scene" /><p align="center"><sub><b>Underwater · Pelagic Reef</b></sub></p></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/screenshots/settings-popover.png" alt="Compact Settings Popover with live 3D thumbnails" /><p align="center"><sub><b>Settings Popover & Live 3D Thumbnails</b></sub></p></td>
+<td width="50%"><img src="docs/screenshots/setup-wizard.png" alt="Local loopback Setup and 1-Click Revert Wizard" /><p align="center"><sub><b>Local Setup & 1-Click Revert Wizard</b></sub></p></td>
+</tr>
+</table>
+
+</div>
+
+<br/>
+
+## <img src="docs/readme/icons/compass.svg" width="30" align="top" alt="" /> How It Works
+
+<div align="center">
+
+<table>
+<tr>
+<td align="center" width="25%"><img src="docs/readme/icons/wizard.svg" width="52" alt="" /><br/><b>1. Run Setup</b><br/><sub>double-click <code>Atelier Setup.cmd</code></sub></td>
+<td align="center" width="25%"><img src="docs/readme/icons/milkyway.svg" width="52" alt="" /><br/><b>2. Pick a World</b><br/><sub>Milky Way, Underwater, Beach, or Off</sub></td>
+<td align="center" width="25%"><img src="docs/readme/icons/slider.svg" width="52" alt="" /><br/><b>3. Dial Reasoning</b><br/><sub>Frost, Liquid, Vapor, or Cosmos Ultra</sub></td>
+<td align="center" width="25%"><img src="docs/readme/icons/revert.svg" width="52" alt="" /><br/><b>4. Revert Anytime</b><br/><sub>1-click lossless restore to stock UI</sub></td>
+</tr>
+</table>
+
+</div>
+
+<br/>
+
+## <img src="docs/readme/icons/question.svg" width="30" align="top" alt="" /> FAQ
+
+<details>
+<summary><b>Is there any ban risk to my Google Antigravity account?</b></summary>
+<br/>
+No. Atelier is strictly a local visual CSS/WebGL2 presentation layer. It never calls internal Antigravity or Google RPCs, never reads OAuth tokens, cookies, or credential stores, never patches <code>app.asar</code> or SQLite databases, and enforces a strict loopback-only CDP allowlist (<code>Page.*</code>, <code>Runtime.*</code>, <code>Target.*</code>) verified by automated security invariant tests in <code>test/security-invariants.test.mjs</code>.
+</details>
+
+<details>
+<summary><b>Where are configuration, plugin files, and logs stored?</b></summary>
+<br/>
+Everything stays local inside your user profile:
+<ul>
+<li>Plugin copy: <code>~/.gemini/config/plugins/antigravity-atelier</code></li>
+<li>User config: <code>~/.gemini/config/antigravity-atelier.json</code> (<code>0600</code> permissions)</li>
+<li>Watcher log: <code>~/.gemini/config/antigravity-atelier-watch.log</code></li>
+</ul>
+All three are cleanly removed when you uninstall.
+</details>
+
+<details>
+<summary><b>How do I restore the stock Antigravity UI?</b></summary>
+<br/>
+Open <b>Settings → Uninstall &amp; restore stock → Yes, restore</b> inside Antigravity, click <b>Uninstall &amp; Restore Stock</b> inside <code>Atelier Setup.cmd</code>, or run <code>node src/cli/remove.mjs</code>. All injected styles and observers tear down immediately without restarting your window, and your original <code>.lnk</code> shortcuts are restored byte-for-byte.
+</details>
+
+<details>
+<summary><b>Does the 3D background impact battery or GPU performance?</b></summary>
+<br/>
+Scenes render into lightweight cell-matched WebGL2 FBOs with parallel shader pre-warming, capped at 24 FPS when focused, throttled when unfocused, and automatically paused at 0 FPS when minimized, set to <code>Off</code>, or when <code>prefers-reduced-motion</code> is enabled.
+</details>
+
+<details>
+<summary><b>Can I try it without installing anything into Antigravity?</b></summary>
+<br/>
+Yes — run <code>node workbench/server.mjs</code> and open <code>http://127.0.0.1:4173</code> in any browser to test all scenes, the elemental effort slider, and the live settings popover in isolation.
+</details>
+
+<br/>
+
+<div align="center">
+
+<table>
+<tr>
+<td><img src="docs/readme/icons/milkyway.svg" width="36" alt="" /></td>
+<td><img src="docs/readme/icons/glass.svg" width="36" alt="" /></td>
+<td><img src="docs/readme/icons/slider.svg" width="36" alt="" /></td>
+<td><img src="docs/readme/icons/popover.svg" width="36" alt="" /></td>
+<td><img src="docs/readme/icons/wizard.svg" width="36" alt="" /></td>
+<td><img src="docs/readme/icons/bolt.svg" width="36" alt="" /></td>
+<td><img src="docs/readme/icons/shield.svg" width="36" alt="" /></td>
+<td><img src="docs/readme/icons/revert.svg" width="36" alt="" /></td>
+<td><img src="docs/readme/icons/prism.svg" width="36" alt="" /></td>
+</tr>
+</table>
+
+<i>“Crafted stillness behind every line of thought.”</i><br/>
+<sub>⭐ If Antigravity Atelier elevated your workspace, consider starring the repository!</sub>
+
+</div>
+
+<br/>
+
 ---
 
-## Project Layout
+<div align="center">
 
-- `docs/DESIGN_SYSTEM.md` — v0.4 design tokens, materiality rules, and DOM contracts
-- `src/styles/` — `tokens.css`, `enhancer.css`, `motion.css`
-- `src/effects/` — `ascii-canvas.mjs` (WebGL2 3D ASCII engine), `effort-slider.mjs` (elemental slider)
-- `src/ui/` — `icons.mjs` (bespoke SVG icon set), `settings-popover.mjs` (settings UI + thumbnail previews)
-- `src/config/` — `schema.mjs` (browser-safe config schema), `store.mjs` (atomic local persistence)
-- `src/compat/selectors.mjs` — resilient host DOM selector tiers and native effort inspector
-- `src/runtime/` & `src/cli/` — runtime bundle compiler, loopback CDP client, watch injector, and install/remove CLIs
-- `workbench/` — local loopback server (`server.mjs`) and interactive Visual Workbench (`index.html`)
-- `test/` — security invariant gate tests and unit tests
+<img src="docs/readme/decor/shield.svg" height="40" alt="Antigravity Atelier" />
+
+<sub>Built for calm focus, crisp optical contrast, and zero compromise.</sub><br/>
+<sub><i>Node.js ESM · WebGL2 · GLSL · Liquid Glass CSS · Zero Dependencies &nbsp;·&nbsp; <a href="docs/DESIGN_SYSTEM.md">design system</a></i></sub>
+
+<br/><br/>
+
+<img src="docs/readme/atelier-triptych.svg" width="100%" alt="Antigravity Atelier — Milky Way, Underwater, and Beach scenes" />
+
+</div>

@@ -1,0 +1,107 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="360" viewBox="0 0 1280 360">
+<defs>
+  <linearGradient id="studio" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0%" stop-color="#111424"/>
+    <stop offset="50%" stop-color="#0C111E"/>
+    <stop offset="100%" stop-color="#0E1721"/>
+  </linearGradient>
+  <linearGradient id="mwSky" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0%" stop-color="#0B0E1D"/>
+    <stop offset="65%" stop-color="#1B2242"/>
+    <stop offset="100%" stop-color="#11162B"/>
+  </linearGradient>
+  <linearGradient id="uwSea" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0%" stop-color="#18546B"/>
+    <stop offset="60%" stop-color="#0C2C3C"/>
+    <stop offset="100%" stop-color="#071822"/>
+  </linearGradient>
+  <linearGradient id="bcSky" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0%" stop-color="#8BD7F0"/>
+    <stop offset="54%" stop-color="#DDF3F8"/>
+    <stop offset="68%" stop-color="#28A9C2"/>
+    <stop offset="86%" stop-color="#8FD8E2"/>
+    <stop offset="100%" stop-color="#EFE4CD"/>
+  </linearGradient>
+  <linearGradient id="effortBar" x1="0" y1="0" x2="1" y2="0">
+    <stop offset="0%" stop-color="#80D0FF"/>
+    <stop offset="33%" stop-color="#45D5CC"/>
+    <stop offset="66%" stop-color="#F2B872"/>
+    <stop offset="100%" stop-color="#E89BFF"/>
+  </linearGradient>
+  <clipPath id="arch1"><path d="M90 124A148 92 0 0 1 386 124V276H90Z"/></clipPath>
+  <clipPath id="arch2"><path d="M492 124A148 92 0 0 1 788 124V276H492Z"/></clipPath>
+  <clipPath id="arch3"><path d="M894 124A148 92 0 0 1 1190 124V276H894Z"/></clipPath>
+</defs>
+
+<rect width="1280" height="360" rx="22" fill="url(#studio)"/>
+<rect x="1" y="1" width="1278" height="358" rx="21" fill="none" stroke="#FFFFFF" stroke-opacity=".09"/>
+
+<!-- Arch 1: Milky Way -->
+<g clip-path="url(#arch1)">
+  <rect x="90" y="28" width="296" height="248" fill="url(#mwSky)"/>
+  <path d="M90 132C160 88 216 120 296 76C334 56 364 62 386 78C346 94 298 136 226 146C166 154 128 132 90 132Z" fill="#A494F6" opacity=".32"/>
+  <path d="M168 62A20 20 0 1 0 186 94A15 15 0 1 1 168 62Z" fill="#EFEAFF"/>
+  <circle cx="242" cy="70" r="2" fill="#E4DEFF"/>
+  <circle cx="308" cy="86" r="2.2" fill="#45D5CC"/>
+  <circle cx="128" cy="108" r="1.8" fill="#A494F6"/>
+  <path d="M90 246L150 176L208 218L278 156L344 218L386 184V246Z" fill="#171E38"/>
+  <path d="M214 246L240 204L266 246Z" fill="#E39356"/>
+  <path d="M232 246L240 224L248 246Z" fill="#FFF3CF"/>
+  <rect x="90" y="246" width="296" height="30" fill="#101529"/>
+  <path d="M224 256H256M230 264H250" stroke="#F2B872" stroke-width="2" stroke-linecap="round" opacity=".55"/>
+</g>
+<path d="M90 124A148 92 0 0 1 386 124V276H90Z" fill="none" stroke="#A494F6" stroke-opacity=".42" stroke-width="2"/>
+
+<!-- Arch 2: Underwater -->
+<g clip-path="url(#arch2)">
+  <rect x="492" y="28" width="296" height="248" fill="url(#uwSea)"/>
+  <polygon points="548,28 594,28 564,250 510,250" fill="#7CEEE5" opacity=".12"/>
+  <polygon points="654,28 708,28 746,250 682,250" fill="#7CEEE5" opacity=".11"/>
+  <!-- Manta ray -->
+  <path d="M558 134C592 118 612 108 626 98C638 110 660 122 690 130C660 140 640 156 626 168C610 156 588 144 558 134Z" fill="#45D5CC"/>
+  <path d="M626 166Q630 188 614 202" fill="none" stroke="#6AF0E4" stroke-width="2.4" stroke-linecap="round"/>
+  <!-- Jellyfish -->
+  <path d="M712 126C712 110 748 110 748 126C740 131 720 131 712 126Z" fill="#9EF8F2" opacity=".82"/>
+  <path d="M720 130Q718 146 722 158M730 131Q730 148 732 162M740 130Q742 146 738 158" fill="none" stroke="#7CEEE5" stroke-width="1.6" stroke-linecap="round" opacity=".75"/>
+  <!-- Golden reef fish -->
+  <ellipse cx="556" cy="204" rx="11" ry="5.5" fill="#F2B872"/>
+  <polygon points="544,204 536,198 536,210" fill="#F2B872"/>
+  <!-- Coral arch -->
+  <path d="M492 276V224Q566 184 640 226Q714 190 788 222V276Z" fill="#082431"/>
+</g>
+<path d="M492 124A148 92 0 0 1 788 124V276H492Z" fill="none" stroke="#45D5CC" stroke-opacity=".42" stroke-width="2"/>
+
+<!-- Arch 3: Beach -->
+<g clip-path="url(#arch3)">
+  <rect x="894" y="28" width="296" height="248" fill="url(#bcSky)"/>
+  <!-- Zenith sun + soft cloud -->
+  <circle cx="1062" cy="84" r="22" fill="#FFE8A8"/>
+  <circle cx="1062" cy="84" r="34" fill="#FFE8A8" opacity=".26"/>
+  <path d="M960 112Q976 96 998 104Q1014 96 1026 112Z" fill="#FFFFFF" opacity=".82"/>
+  <!-- Sailboat -->
+  <path d="M1070 162L1094 198H1070Z" fill="#FFFFFF"/>
+  <path d="M1066 170L1052 198H1066Z" fill="#EAF6FA"/>
+  <path d="M1050 198H1096L1088 206H1058Z" fill="#124E66"/>
+  <!-- Left & right palms -->
+  <path d="M940 276Q936 210 956 144" fill="none" stroke="#855C40" stroke-width="8" stroke-linecap="round"/>
+  <path d="M956 144C926 126 904 134 898 148C918 144 938 144 956 148Z" fill="#23825B"/>
+  <path d="M956 144C984 126 1006 136 1014 150C994 144 974 144 956 148Z" fill="#2F9E70"/>
+  <path d="M956 144C944 114 962 106 972 118C964 128 960 136 956 144Z" fill="#39AE7E"/>
+  <path d="M1156 276Q1162 216 1144 156" fill="none" stroke="#855C40" stroke-width="7" stroke-linecap="round"/>
+  <path d="M1144 156C1118 142 1102 150 1098 162C1114 156 1130 156 1144 160Z" fill="#23825B"/>
+  <path d="M1144 156C1168 142 1184 150 1190 162C1174 158 1158 156 1144 160Z" fill="#2F9E70"/>
+  <!-- Coastal surf -->
+  <path d="M894 236Q968 228 1042 236T1190 234" fill="none" stroke="#FFFFFF" stroke-width="2.6" opacity=".88"/>
+</g>
+<path d="M894 124A148 92 0 0 1 1190 124V276H894Z" fill="none" stroke="#9CDDF2" stroke-opacity=".48" stroke-width="2"/>
+
+<!-- Bottom studio ledge + Elemental Effort Ribbon -->
+<rect x="90" y="294" width="1100" height="40" rx="20" fill="#171D34" stroke="#FFFFFF" stroke-opacity=".11"/>
+<text x="134" y="319" font-family="'Segoe UI',system-ui,sans-serif" font-size="13" font-weight="600" fill="#80D0FF">Frost</text>
+<text x="210" y="319" font-family="'Segoe UI',system-ui,sans-serif" font-size="13" font-weight="600" fill="#45D5CC">Liquid</text>
+<text x="292" y="319" font-family="'Segoe UI',system-ui,sans-serif" font-size="13" font-weight="600" fill="#F2B872">Vapor</text>
+<text x="372" y="319" font-family="'Segoe UI',system-ui,sans-serif" font-size="13" font-weight="600" fill="#D5B8FF">Cosmos Ultra</text>
+<rect x="492" y="310" width="384" height="8" rx="4" fill="url(#effortBar)"/>
+<circle cx="858" cy="314" r="9" fill="#FFFFFF" stroke="#A494F6" stroke-width="2.5"/>
+<text x="1162" y="319" text-anchor="end" font-family="Consolas,monospace" font-size="12.5" fill="#9AA5C7">Milky Way · Underwater · Beach</text>
+</svg>

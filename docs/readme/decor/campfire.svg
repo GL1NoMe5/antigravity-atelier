@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+  <title>Alpine campfire tent</title>
+  <defs>
+    <linearGradient id="t1" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#FFD08A"/><stop offset="1" stop-color="#D97B4A"/></linearGradient>
+  </defs>
+  <circle cx="60" cy="60" r="46" fill="#131729" stroke="#313A61" stroke-width="2"/>
+  <path d="M22 82L40 50L52 72L68 44L98 82Z" fill="#232B47"/>
+  <path d="M34 82L60 40L86 82Z" fill="url(#t1)"/>
+  <path d="M60 40L72 82H86Z" fill="#B85C38" opacity=".55"/>
+  <path d="M52 82L60 62L68 82Z" fill="#FFF3D1"/>
+  <circle cx="42" cy="34" r="1.8" fill="#E4DEFF"/>
+  <circle cx="76" cy="30" r="2.2" fill="#A494F6"/>
+  <path d="M24 84H96" stroke="#4F5C88" stroke-width="2" stroke-linecap="round"/>
+</svg>

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+  <title>Coastal lagoon sailboat</title>
+  <defs>
+    <linearGradient id="sb1" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#BEEAF7"/><stop offset="1" stop-color="#88D2E3"/></linearGradient>
+  </defs>
+  <circle cx="60" cy="60" r="46" fill="url(#sb1)" stroke="#6DB7CA" stroke-width="2"/>
+  <path d="M58 28V74" stroke="#17495E" stroke-width="2.5" stroke-linecap="round"/>
+  <path d="M60 30L84 70H60Z" fill="#FFFFFF"/>
+  <path d="M56 36L36 70H56Z" fill="#EAF6FA"/>
+  <path d="M32 74H88L80 84H40Z" fill="#16536B"/>
+  <path d="M24 88Q42 82 60 88T96 88" fill="none" stroke="#087292" stroke-width="3" stroke-linecap="round"/>
+</svg>

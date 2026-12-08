@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+  <title>Bioluminescent jellyfish</title>
+  <defs>
+    <linearGradient id="jf1" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#9EF8F2"/><stop offset="1" stop-color="#35B7C4"/></linearGradient>
+  </defs>
+  <circle cx="60" cy="60" r="46" fill="#0B1B24" stroke="#1E4A5C" stroke-width="2"/>
+  <path d="M36 56C36 36 84 36 84 56C76 62 44 62 36 56Z" fill="url(#jf1)" opacity=".92"/>
+  <path d="M44 52C44 43 76 43 76 52" fill="none" stroke="#E4FFFD" stroke-width="2" opacity=".75"/>
+  <path d="M44 60Q40 76 46 88M54 62Q52 78 56 92M66 62Q68 78 64 92M76 60Q80 76 74 88" fill="none" stroke="#6AF0E4" stroke-width="2.4" stroke-linecap="round" opacity=".85"/>
+  <circle cx="36" cy="34" r="2" fill="#9EF8F2" opacity=".7"/>
+  <circle cx="86" cy="76" r="1.8" fill="#9EF8F2" opacity=".6"/>
+</svg>

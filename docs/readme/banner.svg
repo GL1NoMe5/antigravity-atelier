@@ -1,0 +1,132 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="340" viewBox="0 0 1280 340">
+<defs>
+  <linearGradient id="sky" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0%" stop-color="#0B0E1A"/>
+    <stop offset="52%" stop-color="#13172B"/>
+    <stop offset="100%" stop-color="#0A141E"/>
+  </linearGradient>
+  <radialGradient id="irisGlow" cx="50%" cy="46%" r="54%">
+    <stop offset="0%" stop-color="#A494F6" stop-opacity=".28"/>
+    <stop offset="55%" stop-color="#45D5CC" stop-opacity=".09"/>
+    <stop offset="100%" stop-color="#0B0E1A" stop-opacity="0"/>
+  </radialGradient>
+  <linearGradient id="auroraBand" x1="0" y1="1" x2="1" y2="0">
+    <stop offset="0%" stop-color="#45D5CC" stop-opacity=".55"/>
+    <stop offset="50%" stop-color="#A494F6" stop-opacity=".48"/>
+    <stop offset="100%" stop-color="#E89BFF" stop-opacity="0"/>
+  </linearGradient>
+  <linearGradient id="divider" x1="0" y1="0" x2="1" y2="0">
+    <stop offset="0%" stop-color="#45D5CC" stop-opacity="0"/>
+    <stop offset="25%" stop-color="#45D5CC"/>
+    <stop offset="52%" stop-color="#A494F6"/>
+    <stop offset="78%" stop-color="#F2B872"/>
+    <stop offset="100%" stop-color="#F2B872" stop-opacity="0"/>
+  </linearGradient>
+  <linearGradient id="uwBg" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0%" stop-color="#114054"/>
+    <stop offset="100%" stop-color="#071822"/>
+  </linearGradient>
+  <linearGradient id="beachBg" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0%" stop-color="#9CDDF2"/>
+    <stop offset="58%" stop-color="#D7F1F6"/>
+    <stop offset="74%" stop-color="#2FAAC2"/>
+    <stop offset="100%" stop-color="#EAE0C8"/>
+  </linearGradient>
+  <clipPath id="clipUw"><rect x="962" y="44" width="128" height="218" rx="64"/></clipPath>
+  <clipPath id="clipBeach"><rect x="1108" y="44" width="128" height="218" rx="64"/></clipPath>
+</defs>
+
+<!-- Frame -->
+<rect width="1280" height="340" rx="22" fill="url(#sky)"/>
+<rect width="1280" height="340" rx="22" fill="url(#irisGlow)">
+  <animate attributeName="opacity" values="1;.8;.96;.76;1" dur="5.2s" repeatCount="indefinite"/>
+</rect>
+<rect x="1" y="1" width="1278" height="338" rx="21" fill="none" stroke="#FFFFFF" stroke-opacity=".1"/>
+
+<!-- Left vignette: Milky Way + Aurora + Alpine Pine Ridge + Campfire Tent -->
+<g opacity=".95">
+  <path d="M22 150C88 86 154 128 228 66C262 38 300 44 334 62C282 72 246 112 194 140C134 172 82 146 22 150Z" fill="url(#auroraBand)">
+    <animate attributeName="opacity" values=".85;.55;.9;.6;.85" dur="6.4s" repeatCount="indefinite"/>
+  </path>
+  <!-- Crescent moon -->
+  <path d="M114 54A22 22 0 1 0 132 90A17 17 0 1 1 114 54Z" fill="#ECE7FF"/>
+  <!-- Twinkling ASCII starfield -->
+  <g fill="#E4DEFF" font-family="Consolas,monospace" font-size="13">
+    <text x="54" y="66" opacity=".75">*</text>
+    <text x="166" y="54" opacity=".65">·</text>
+    <text x="218" y="92" opacity=".8">+</text>
+    <text x="278" y="58" opacity=".7">*</text>
+    <text x="72" y="114" opacity=".55">:</text>
+    <text x="150" y="118" opacity=".7">·</text>
+    <text x="294" y="112" opacity=".6">+</text>
+  </g>
+  <circle cx="84" cy="48" r="1.8" fill="#FFFFFF"><animate attributeName="opacity" values=".3;1;.3" dur="3.1s" repeatCount="indefinite"/></circle>
+  <circle cx="192" cy="44" r="2.2" fill="#A494F6"><animate attributeName="opacity" values="1;.25;1" dur="4.2s" repeatCount="indefinite"/></circle>
+  <circle cx="248" cy="76" r="1.6" fill="#45D5CC"><animate attributeName="opacity" values=".4;1;.4" dur="3.6s" repeatCount="indefinite"/></circle>
+  <!-- Mountains & Pine ridge -->
+  <path d="M26 270L88 186L138 228L204 156L278 232L322 198V270Z" fill="#1A213D"/>
+  <path d="M44 270L70 218L96 270ZM118 270L138 228L158 270ZM232 270L256 216L280 270Z" fill="#12172B"/>
+  <!-- Glowing campfire tent -->
+  <path d="M158 270L188 220L218 270Z" fill="#E39356"/>
+  <path d="M188 220L202 270H218Z" fill="#B25A34" opacity=".55"/>
+  <path d="M178 270L188 244L198 270Z" fill="#FFF3CF">
+    <animate attributeName="opacity" values="1;.82;.96;.78;1" dur="2.1s" repeatCount="indefinite"/>
+  </path>
+  <!-- Subtle lake reflection -->
+  <path d="M40 278H316" stroke="#3B4874" stroke-width="1.5" opacity=".7"/>
+  <path d="M170 286H206M176 293H200" stroke="#F2B872" stroke-width="2" stroke-linecap="round" opacity=".55"/>
+</g>
+
+<!-- Right vignette: Twin Arched Glass Portholes (Underwater & Beach) -->
+<g>
+  <!-- Underwater arch -->
+  <rect x="958" y="40" width="136" height="226" rx="68" fill="none" stroke="#45D5CC" stroke-opacity=".35" stroke-width="2"/>
+  <g clip-path="url(#clipUw)">
+    <rect x="962" y="44" width="128" height="218" fill="url(#uwBg)"/>
+    <!-- Caustic shafts -->
+    <polygon points="984,44 1010,44 992,220 966,220" fill="#6AF0E4" opacity=".12"/>
+    <polygon points="1030,44 1058,44 1080,220 1044,220" fill="#6AF0E4" opacity=".1"/>
+    <!-- Gliding manta -->
+    <g>
+      <path d="M986 132C1006 120 1018 114 1026 108C1034 116 1046 124 1064 130C1046 136 1034 146 1026 154C1016 146 1004 138 986 132Z" fill="#45D5CC"/>
+      <path d="M1026 152Q1030 168 1020 178" fill="none" stroke="#6AF0E4" stroke-width="2" stroke-linecap="round"/>
+      <animateTransform attributeName="transform" type="translate" values="0 0;0 -6;0 0" dur="4.6s" repeatCount="indefinite"/>
+    </g>
+    <!-- Reef arch silhouette -->
+    <path d="M962 262V218Q996 190 1026 218Q1058 196 1090 214V262Z" fill="#0B2936"/>
+    <!-- Rising bubbles -->
+    <circle cx="998" cy="240" r="2.2" fill="#9EF8F2" opacity=".75"><animate attributeName="cy" values="244;62" dur="6.2s" repeatCount="indefinite"/></circle>
+    <circle cx="1056" cy="220" r="1.8" fill="#9EF8F2" opacity=".65"><animate attributeName="cy" values="248;70" dur="7.6s" begin="1.5s" repeatCount="indefinite"/></circle>
+  </g>
+
+  <!-- Beach arch -->
+  <rect x="1104" y="40" width="136" height="226" rx="68" fill="none" stroke="#9CDDF2" stroke-opacity=".42" stroke-width="2"/>
+  <g clip-path="url(#clipBeach)">
+    <rect x="1108" y="44" width="128" height="218" fill="url(#beachBg)"/>
+    <!-- Zenith sun -->
+    <circle cx="1192" cy="92" r="17" fill="#FFE6A3" opacity=".95"/>
+    <circle cx="1192" cy="92" r="26" fill="#FFE6A3" opacity=".25">
+      <animate attributeName="r" values="24;30;24" dur="4.5s" repeatCount="indefinite"/>
+    </circle>
+    <!-- Sailboat -->
+    <path d="M1190 184L1204 206H1190Z" fill="#FFFFFF"/>
+    <path d="M1182 206H1206L1202 211H1186Z" fill="#13526B"/>
+    <!-- Sculpted emerald palm -->
+    <path d="M1136 262Q1132 214 1144 156" fill="none" stroke="#80583C" stroke-width="6" stroke-linecap="round"/>
+    <path d="M1144 156C1122 142 1110 150 1106 162C1118 156 1132 156 1144 158Z" fill="#23825B"/>
+    <path d="M1144 156C1164 140 1180 148 1186 160C1170 156 1158 156 1144 158Z" fill="#2A966B"/>
+    <path d="M1144 156C1134 132 1148 124 1156 134C1150 142 1146 148 1144 156Z" fill="#35A97A"/>
+    <!-- Surf line -->
+    <path d="M1108 232Q1154 226 1196 232T1236 230" fill="none" stroke="#FFFFFF" stroke-width="2.2" opacity=".8"/>
+  </g>
+</g>
+
+<!-- Centerpiece Typography -->
+<text x="634" y="138" text-anchor="middle" font-family="Georgia,'Times New Roman',serif" font-size="56" font-weight="600" fill="#F2F0FA" letter-spacing=".4">Antigravity Atelier</text>
+<text x="634" y="182" text-anchor="middle" font-family="Georgia,'Times New Roman',serif" font-style="italic" font-size="22" fill="#B8ACFA">Quiet-Luxury Visual Layer for Google Antigravity</text>
+<rect x="444" y="206" width="380" height="2" rx="1" fill="url(#divider)"/>
+<text x="634" y="240" text-anchor="middle" font-family="'Segoe UI',system-ui,sans-serif" font-size="14.5" fill="#C4CCE4" letter-spacing="1.15">3D WebGL2 ASCII scenes  ·  liquid glass  ·  elemental effort slider  ·  zero ban risk</text>
+
+<!-- Subtle bottom anodized strip -->
+<path d="M0 302H1280V318A22 22 0 0 1 1258 340H22A22 22 0 0 1 0 318Z" fill="#070912" opacity=".62"/>
+</svg>
