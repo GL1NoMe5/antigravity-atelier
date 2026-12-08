@@ -1,0 +1,1263 @@
+/**
+ * Antigravity Atelier — Browser Runtime Bundle Compiler
+ *
+ * Compiles src/styles/{tokens,enhancer,motion}.css and the modular browser ESM
+ * runtime (schema, selectors, custom icons, ascii-canvas, effort-slider,
+ * settings-popover) into a single self-contained, idempotent IIFE payload.
+ */
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { DEFAULT_CONFIG, sanitizeConfig } from '../config/schema.mjs';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const DEFAULT_ROOT_DIR = path.resolve(__dirname, '..', '..');
+
+export const ATELIER_VERSION = '0.4.0';
+export const ATELIER_STYLE_ID = 'ag-atelier-styles';
+export const ATELIER_BINDING_NAME = '__agAtelierControl';
+
+const STYLE_REL_PATHS = Object.freeze([
+  'src/styles/tokens.css',
+  'src/styles/enhancer.css',
+  'src/styles/motion.css'
+]);
+
+const MODULE_SPECS = Object.freeze([
+  { id: 'schema', relPath: 'src/config/schema.mjs' },
+  { id: 'selectors', relPath: 'src/compat/selectors.mjs' },
+  { id: 'icons', relPath: 'src/ui/icons.mjs' },
+  { id: 'asciiCanvas', relPath: 'src/effects/ascii-canvas.mjs' },
+  { id: 'effortSlider', relPath: 'src/effects/effort-slider.mjs' },
+  { id: 'settingsPopover', relPath: 'src/ui/settings-popover.mjs' }
+]);
+
+/**
+ * Self-contained live DOM revert expression.
+ * Calls window.__agAtelier.destroy() when mounted and cleans all Atelier-owned
+ * DOM nodes (including v2 chat rail, quick switcher modal, canvases, controls),
+ * root attributes, hidden native markers, and global handles.
+ */
+export const DESTROY_EXPRESSION = `(() => {
+  try {
+    if (typeof window !== 'undefined' && window.__agAtelier && typeof window.__agAtelier.destroy === 'function') {
+      window.__agAtelier.destroy();
+    }
+  } catch {}
+  try {
+    if (typeof document !== 'undefined') {
+      const styleEl = document.getElementById('${ATELIER_STYLE_ID}');
+      if (styleEl) styleEl.remove();
+
+      const owned = document.querySelectorAll(
+        '[data-ag-atelier-owned="1"], .at-ascii-layer, .at-ascii-scrim, .at-effort-backdrop, .at-effort-section, .at-chat-rail, .at-chat-rail-toggle, .at-quick-backdrop, .at-mode-switcher, .at-settings-root'
+      );
+      for (let i = 0; i < owned.length; i += 1) {
+        owned[i].remove();
+      }
+
+      const hiddenNative = document.querySelectorAll('[data-ag-atelier-hidden-native="1"]');
+      for (let i = 0; i < hiddenNative.length; i += 1) {
+        const el = hiddenNative[i];
+        const prev = el.getAttribute('data-ag-atelier-prev-display');
+        if (prev !== null) {
+          el.style.display = prev;
+          el.removeAttribute('data-ag-atelier-prev-display');
+        } else {
+          el.style.removeProperty('display');
+        }
+        el.removeAttribute('data-ag-atelier-hidden-native');
+      }
+
+      const modeHidden = document.querySelectorAll('.at-chat-only-thread');
+      for (let i = 0; i < modeHidden.length; i += 1) {
+        modeHidden[i].classList.remove('at-chat-only-thread');
+      }
+
+      const submenuTagged = document.querySelectorAll('[data-ag-atelier-effort-submenu="1"]');
+      for (let i = 0; i < submenuTagged.length; i += 1) {
+        submenuTagged[i].removeAttribute('data-ag-atelier-effort-submenu');
+      }
+
+      const effortTagged = document.querySelectorAll('[data-ag-atelier-effort-badge="1"]');
+      for (let i = 0; i < effortTagged.length; i += 1) {
+        effortTagged[i].removeAttribute('data-ag-atelier-effort-badge');
+        effortTagged[i].removeAttribute('data-effort');
+      }
+
+      try {
+        if (typeof localStorage !== 'undefined') {
+          localStorage.removeItem('ag-atelier:chat-thread-ids');
+          localStorage.removeItem('ag-atelier:last-agent-id');
+          localStorage.removeItem('ag-atelier:last-chat-id');
+        }
+      } catch {}
+
+      const root = document.documentElement;
+      if (root) {
+        root.removeAttribute('data-ag-atelier');
+        root.removeAttribute('data-ag-scene');
+        root.removeAttribute('data-ag-mode');
+        root.removeAttribute('data-ag-effort-enabled');
+        root.removeAttribute('data-ag-reduced-motion');
+        root.removeAttribute('data-ag-palette');
+      }
+    }
+    if (typeof window !== 'undefined') {
+      delete window.__agAtelier;
+      delete window.__agAtelierDocScriptIds;
+    }
+  } catch {}
+  return { reverted: true };
+})();`;
+
+/**
+ * Resolves a relative ESM import specifier inside the known module graph to its closure variable.
+ * @param {string} importerRelPath
+ * @param {string} specifier
+ * @param {Map<string, string>} relPathToVar
+ * @returns {string}
+ */
+function resolveModuleVar(importerRelPath, specifier, relPathToVar) {
+  const importerDir = path.posix.dirname(importerRelPath.replaceAll('\\', '/'));
+  const normalizedTarget = path.posix.normalize(path.posix.join(importerDir, specifier));
+  const targetVar = relPathToVar.get(normalizedTarget);
+  if (!targetVar) {
+    throw new Error(
+      `Bundle compiler cannot resolve import "${specifier}" from "${importerRelPath}" (resolved "${normalizedTarget}")`
+    );
+  }
+  return targetVar;
+}
+
+/**
+ * Converts a `{ a, b as c }` ESM import binding list into JS destructuring `{ a, b: c }`.
+ * @param {string} rawBindings
+ * @returns {string}
+ */
+function convertImportBindingsToDestructuring(rawBindings) {
+  const parts = rawBindings
+    .split(',')
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0)
+    .map((part) => {
+      const asMatch = /^([A-Za-z_$][A-Za-z0-9_$]*)\s+as\s+([A-Za-z_$][A-Za-z0-9_$]*)$/.exec(part);
+      if (asMatch) {
+        return `${asMatch[1]}: ${asMatch[2]}`;
+      }
+      return part;
+    });
+  return `{ ${parts.join(', ')} }`;
+}
+
+/**
+ * Wraps a pure browser ESM file into an isolated lexical closure IIFE so top-level
+ * constants and helpers across modules never collide.
+ * @param {{ id: string, relPath: string, source: string }} spec
+ * @param {Map<string, string>} relPathToVar
+ * @returns {string}
+ */
+function compileModuleClosure(spec, relPathToVar) {
+  const varName = `__mod_${spec.id}`;
+  const exportedNames = [];
+  let transformed = spec.source;
+
+  transformed = transformed.replace(
+    /^[ \t]*import\s+([\s\S]*?)\s+from\s+['"]([^'"]+)['"]\s*;?[ \t]*$/gm,
+    (_full, clauseRaw, specifier) => {
+      const targetVar = resolveModuleVar(spec.relPath, specifier.trim(), relPathToVar);
+      const clause = clauseRaw.trim();
+      if (clause.startsWith('{') && clause.endsWith('}')) {
+        const inner = clause.slice(1, -1);
+        return `const ${convertImportBindingsToDestructuring(inner)} = ${targetVar};`;
+      }
+      const nsMatch = /^\*\s+as\s+([A-Za-z_$][A-Za-z0-9_$]*)$/.exec(clause);
+      if (nsMatch) {
+        return `const ${nsMatch[1]} = ${targetVar};`;
+      }
+      if (/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(clause)) {
+        return `const ${clause} = ${targetVar}.default;`;
+      }
+      throw new Error(`Unsupported import clause "${clause}" in ${spec.relPath}`);
+    }
+  );
+
+  transformed = transformed.replace(
+    /^([ \t]*)export\s+((?:async\s+)?function|class)\s+([A-Za-z_$][A-Za-z0-9_$]*)/gm,
+    (_full, indent, kw, name) => {
+      exportedNames.push({ local: name, exported: name });
+      return `${indent}${kw} ${name}`;
+    }
+  );
+
+  transformed = transformed.replace(
+    /^([ \t]*)export\s+(const|let|var)\s+([A-Za-z_$][A-Za-z0-9_$]*)/gm,
+    (_full, indent, kw, name) => {
+      exportedNames.push({ local: name, exported: name });
+      return `${indent}${kw} ${name}`;
+    }
+  );
+
+  transformed = transformed.replace(
+    /^[ \t]*export\s*\{([^}]*)\}\s*;?[ \t]*$/gm,
+    (_full, listBody) => {
+      const entries = listBody
+        .split(',')
+        .map((item) => item.trim())
+        .filter((item) => item.length > 0);
+      for (const entry of entries) {
+        const asMatch = /^([A-Za-z_$][A-Za-z0-9_$]*)\s+as\s+([A-Za-z_$][A-Za-z0-9_$]*)$/.exec(entry);
+        if (asMatch) {
+          exportedNames.push({ local: asMatch[1], exported: asMatch[2] });
+        } else {
+          exportedNames.push({ local: entry, exported: entry });
+        }
+      }
+      return '';
+    }
+  );
+
+  transformed = transformed.replace(
+    /^([ \t]*)export\s+default\s+/gm,
+    (_full, indent) => {
+      exportedNames.push({ local: '__default_export', exported: 'default' });
+      return `${indent}const __default_export = `;
+    }
+  );
+
+  const exportAssignments = exportedNames
+    .map(({ local, exported }) => `  __exports[${JSON.stringify(exported)}] = ${local};`)
+    .join('\n');
+
+  return [
+    `const ${varName} = (() => {`,
+    `  const __exports = Object.create(null);`,
+    transformed,
+    exportAssignments,
+    `  return Object.freeze(__exports);`,
+    `})();`
+  ].join('\n');
+}
+
+/**
+ * Lightweight, safe CSS payload compactor for injected Atelier stylesheets.
+ * Strips block comments and collapses redundant whitespace outside quoted strings
+ * while strictly preserving calc(+/-) spacing, descendant combinators before ':',
+ * and @media/@supports spacing before '('.
+ *
+ * @param {string} css
+ * @returns {string}
+ */
+export function compactCss(css) {
+  if (typeof css !== 'string' || css.length === 0) return '';
+
+  let normalized = '';
+  const n = css.length;
+  let i = 0;
+  let inQuote = '';
+  let pendingSpace = false;
+
+  while (i < n) {
+    const ch = css[i];
+    const next = i + 1 < n ? css[i + 1] : '';
+
+    if (inQuote) {
+      normalized += ch;
+      if (ch === '\\' && i + 1 < n) {
+        normalized += next;
+        i += 2;
+        continue;
+      }
+      if (ch === inQuote) {
+        inQuote = '';
+      }
+      i += 1;
+      continue;
+    }
+
+    if (ch === '/' && next === '*') {
+      i += 2;
+      while (i < n && !(css[i] === '*' && css[i + 1] === '/')) {
+        i += 1;
+      }
+      i += 2;
+      if (normalized.length > 0) pendingSpace = true;
+      continue;
+    }
+
+    if (ch === '"' || ch === "'") {
+      if (pendingSpace) {
+        normalized += ' ';
+        pendingSpace = false;
+      }
+      inQuote = ch;
+      normalized += ch;
+      i += 1;
+      continue;
+    }
+
+    if (ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r' || ch === '\f') {
+      if (normalized.length > 0) pendingSpace = true;
+      i += 1;
+      continue;
+    }
+
+    if (pendingSpace) {
+      normalized += ' ';
+      pendingSpace = false;
+    }
+    normalized += ch;
+    i += 1;
+  }
+
+  let out = '';
+  const m = normalized.length;
+  inQuote = '';
+
+  for (let j = 0; j < m; j += 1) {
+    const ch = normalized[j];
+    const prev = out.length > 0 ? out[out.length - 1] : '';
+    const next = j + 1 < m ? normalized[j + 1] : '';
+
+    if (inQuote) {
+      out += ch;
+      if (ch === '\\' && j + 1 < m) {
+        out += next;
+        j += 1;
+        continue;
+      }
+      if (ch === inQuote) {
+        inQuote = '';
+      }
+      continue;
+    }
+
+    if (ch === '"' || ch === "'") {
+      inQuote = ch;
+      out += ch;
+      continue;
+    }
+
+    if (ch === ' ') {
+      if (
+        prev === '{' ||
+        prev === '}' ||
+        prev === ';' ||
+        prev === ',' ||
+        prev === '(' ||
+        prev === '>' ||
+        prev === '~' ||
+        (prev === ':' && next !== ';' && next !== '}')
+      ) {
+        continue;
+      }
+      if (
+        next === '{' ||
+        next === '}' ||
+        next === ';' ||
+        next === ',' ||
+        next === ')' ||
+        next === '>' ||
+        next === '~'
+      ) {
+        continue;
+      }
+    }
+
+    if (
+      ch === ';' &&
+      prev !== ':' &&
+      prev !== ' ' &&
+      (next === '}' || (next === ' ' && normalized[j + 2] === '}'))
+    ) {
+      continue;
+    }
+
+    out += ch;
+  }
+
+  return out.trim();
+}
+
+/**
+ * Compiles the full v0.4 CSS + JS runtime bundle for live Antigravity injection.
+ * @param {{ rootDir?: string, config?: Partial<typeof DEFAULT_CONFIG> }} [options]
+ * @returns {string}
+ */
+export function buildInjectBundle(options = {}) {
+  const rootDir = options.rootDir ? path.resolve(options.rootDir) : DEFAULT_ROOT_DIR;
+  const initialConfig = sanitizeConfig(options.config || DEFAULT_CONFIG);
+
+  const cssChunks = STYLE_REL_PATHS.map((relPath) => {
+    const absPath = path.join(rootDir, relPath);
+    return compactCss(fs.readFileSync(absPath, 'utf8'));
+  });
+  const combinedCss = cssChunks.filter((chunk) => chunk.length > 0).join('\n');
+
+  const relPathToVar = new Map();
+  for (const spec of MODULE_SPECS) {
+    relPathToVar.set(spec.relPath, `__mod_${spec.id}`);
+  }
+
+  const compiledModules = MODULE_SPECS.map((spec) => {
+    const absPath = path.join(rootDir, spec.relPath);
+    const source = fs.readFileSync(absPath, 'utf8');
+    return `/* === Module: ${spec.relPath} === */\n${compileModuleClosure(
+      { ...spec, source },
+      relPathToVar
+    )}`;
+  }).join('\n\n');
+
+  const serializedCss = JSON.stringify(combinedCss);
+  const serializedConfig = JSON.stringify(initialConfig);
+  const serializedVersion = JSON.stringify(ATELIER_VERSION);
+  const serializedStyleId = JSON.stringify(ATELIER_STYLE_ID);
+  const serializedBinding = JSON.stringify(ATELIER_BINDING_NAME);
+
+  return `(() => {
+  'use strict';
+  if (typeof window === 'undefined' || typeof document === 'undefined') {
+    return null;
+  }
+  if (window !== window.top) {
+    return null;
+  }
+
+  // Tear down any previous Atelier instance cleanly before mounting fresh
+  if (window.__agAtelier && typeof window.__agAtelier.destroy === 'function') {
+    try {
+      window.__agAtelier.destroy();
+    } catch {}
+  }
+
+${compiledModules}
+
+  const { sanitizeConfig, mergeConfig } = __mod_schema;
+  const {
+    queryHost,
+    findNativeEffortPanel,
+    inspectNativeEffortOptions,
+    activateNativeEffortOption
+  } = __mod_selectors;
+  const { createLogoMark } = __mod_icons;
+  const { createAsciiBackground } = __mod_asciiCanvas;
+  const { createEffortSlider } = __mod_effortSlider;
+  const { createSettingsPopover } = __mod_settingsPopover;
+
+  const VERSION = ${serializedVersion};
+  const STYLE_ID = ${serializedStyleId};
+  const BINDING_NAME = ${serializedBinding};
+  const BUNDLED_CSS = ${serializedCss};
+
+  let currentConfig = sanitizeConfig(${serializedConfig});
+  let destroyed = false;
+
+  let asciiController = null;
+  let asciiLayerEl = null;
+  let asciiScrimEl = null;
+
+  let settingsPopoverController = null;
+  let cachedSettingsRootEl = null;
+  let injectedTopbarEl = null;
+  let cachedStyleEl = null;
+
+  let effortSliderController = null;
+  let effortMountEl = null;
+  let mountedPanelEl = null;
+  let mountedIsSubmenu = false;
+  let submenuDirty = false;
+  let pendingSubmenuLevel = null;
+  let submenuCommitted = false;
+  let submenuGuardCleanup = null;
+  let hiddenNativeNodes = [];
+
+  let cachedBadgeEl = null;
+  let lastSyncedBadgeText = '';
+
+  let domObserver = null;
+  let reconcileTimer = 0;
+  let reconcileUrgent = false;
+
+  const FAST_RECONCILE_MS = 40;
+  const ROUTINE_RECONCILE_MS = 140;
+  const ATELIER_OWNED_SELECTOR =
+    '[data-ag-atelier-owned="1"], .at-popover, .at-settings-root, .at-effort-section, .at-ascii-layer, .at-ascii-scrim, .at-effort-backdrop';
+  const MODEL_PANEL_HINT_SELECTOR =
+    '[data-testid="model-selector-panel"], [data-testid="model-picker-panel"], [role="listbox"][data-model-panel], [data-radix-popper-content-wrapper], [data-testid="model-selector-trigger"], [data-testid="model-picker-trigger"], [data-testid="model-selector-effort-group"], [data-testid="effort-group-row"], [data-effort-group]';
+
+  function createPassCache() {
+    const hostCache = new Map();
+    return {
+      host(key) {
+        if (!hostCache.has(key)) {
+          hostCache.set(key, queryHost(document, key));
+        }
+        return hostCache.get(key);
+      }
+    };
+  }
+
+  function sendHostControl(payload) {
+    if (destroyed) return;
+    if (window !== window.top) return;
+    const fn = window[BINDING_NAME];
+    if (typeof fn === 'function') {
+      try {
+        fn(JSON.stringify(payload));
+      } catch {}
+    }
+  }
+
+  function ensureStylesheet() {
+    if (cachedStyleEl && cachedStyleEl.isConnected) {
+      return;
+    }
+    const parent = document.head || document.documentElement;
+    if (!parent) return;
+    let styleEl = document.getElementById(STYLE_ID);
+    if (!styleEl) {
+      styleEl = document.createElement('style');
+      styleEl.id = STYLE_ID;
+      styleEl.setAttribute('data-ag-atelier-owned', '1');
+      parent.appendChild(styleEl);
+    }
+    if (styleEl.textContent !== BUNDLED_CSS) {
+      styleEl.textContent = BUNDLED_CSS;
+    }
+    cachedStyleEl = styleEl;
+  }
+
+  function applyRootAttributes() {
+    const root = document.documentElement;
+    if (!root) return;
+    const effortFlag = currentConfig.effortSlider ? '1' : '0';
+    if (root.getAttribute('data-ag-atelier') !== '1') {
+      root.setAttribute('data-ag-atelier', '1');
+    }
+    if (root.getAttribute('data-ag-scene') !== currentConfig.asciiScene) {
+      root.setAttribute('data-ag-scene', currentConfig.asciiScene);
+    }
+    if (root.getAttribute('data-ag-effort-enabled') !== effortFlag) {
+      root.setAttribute('data-ag-effort-enabled', effortFlag);
+    }
+    if (root.hasAttribute('data-ag-mode')) {
+      root.removeAttribute('data-ag-mode');
+    }
+    if (root.hasAttribute('data-ag-palette')) {
+      root.removeAttribute('data-ag-palette');
+    }
+    if (currentConfig.reducedMotion) {
+      if (root.getAttribute('data-ag-reduced-motion') !== '1') {
+        root.setAttribute('data-ag-reduced-motion', '1');
+      }
+    } else if (root.hasAttribute('data-ag-reduced-motion')) {
+      root.removeAttribute('data-ag-reduced-motion');
+    }
+  }
+
+  function ensureAsciiBackdrop(pass) {
+    if (asciiLayerEl && asciiLayerEl.isConnected && asciiScrimEl && asciiScrimEl.isConnected) {
+      return;
+    }
+
+    const hostShell = (pass ? pass.host('shell') : queryHost(document, 'shell')) || document.body;
+    if (!hostShell) return;
+
+    if (asciiController) {
+      try { asciiController.destroy(); } catch {}
+      asciiController = null;
+    }
+    if (asciiLayerEl) {
+      asciiLayerEl.remove();
+    }
+    if (asciiScrimEl) {
+      asciiScrimEl.remove();
+    }
+
+    asciiLayerEl = document.createElement('div');
+    asciiLayerEl.className = 'at-ascii-layer';
+    asciiLayerEl.setAttribute('aria-hidden', 'true');
+    asciiLayerEl.setAttribute('data-ag-atelier-owned', '1');
+
+    asciiScrimEl = document.createElement('div');
+    asciiScrimEl.className = 'at-ascii-scrim';
+    asciiScrimEl.setAttribute('aria-hidden', 'true');
+    asciiScrimEl.setAttribute('data-ag-atelier-owned', '1');
+
+    if (hostShell.firstChild) {
+      hostShell.insertBefore(asciiScrimEl, hostShell.firstChild);
+      hostShell.insertBefore(asciiLayerEl, asciiScrimEl);
+    } else {
+      hostShell.appendChild(asciiLayerEl);
+      hostShell.appendChild(asciiScrimEl);
+    }
+
+    asciiController = createAsciiBackground({
+      container: asciiLayerEl,
+      scene: currentConfig.asciiScene,
+      opacity: currentConfig.asciiOpacity,
+      reducedMotion: currentConfig.reducedMotion
+    });
+  }
+
+  function ensureHeaderControls(pass) {
+    if (!document.body) return;
+
+    if (settingsPopoverController && cachedSettingsRootEl && cachedSettingsRootEl.isConnected) {
+      return;
+    }
+
+    const existingRoot = document.querySelector('.at-settings-root');
+    if (settingsPopoverController && existingRoot) {
+      cachedSettingsRootEl = existingRoot;
+      return;
+    }
+
+    if (settingsPopoverController) {
+      try { settingsPopoverController.destroy(); } catch {}
+      settingsPopoverController = null;
+    }
+    cachedSettingsRootEl = null;
+
+    if (injectedTopbarEl) {
+      injectedTopbarEl.remove();
+      injectedTopbarEl = null;
+    }
+
+    let rightMount = document.querySelector('.at-topbar-right');
+
+    if (!rightMount) {
+      const liveTitleBar = document.querySelector('[data-testid="title-menu-bar"]');
+      if (liveTitleBar) {
+        injectedTopbarEl = document.createElement('div');
+        injectedTopbarEl.className = 'at-live-settings-slot';
+        injectedTopbarEl.setAttribute('data-ag-atelier-owned', '1');
+        liveTitleBar.appendChild(injectedTopbarEl);
+        rightMount = injectedTopbarEl;
+      } else {
+        injectedTopbarEl = document.createElement('div');
+        injectedTopbarEl.className = 'at-live-settings-slot at-floating-settings-slot';
+        injectedTopbarEl.setAttribute('data-ag-atelier-owned', '1');
+        document.body.appendChild(injectedTopbarEl);
+        rightMount = injectedTopbarEl;
+      }
+    }
+
+    if (!existingRoot) {
+      settingsPopoverController = createSettingsPopover({
+        mountEl: rightMount,
+        config: currentConfig,
+        onConfigChange(_nextCfg, patch) {
+          updateLocalConfig(patch, true);
+        },
+        onUninstall() {
+          sendHostControl({ action: 'uninstall' });
+          destroyAtelier();
+        }
+      });
+      cachedSettingsRootEl = rightMount.querySelector('.at-settings-root');
+    }
+  }
+
+  function clampLevelToList(level, levels) {
+    if (!Array.isArray(levels) || levels.length === 0) return 'high';
+    if (levels.includes(level)) return level;
+    if (level === 'xhigh') return levels[levels.length - 1];
+    return levels[Math.min(levels.length - 1, Math.max(0, levels.length - 2))];
+  }
+
+  function restoreHiddenNativeEffortNodes() {
+    for (let i = 0; i < hiddenNativeNodes.length; i += 1) {
+      const node = hiddenNativeNodes[i];
+      if (!node) continue;
+      const prev = node.getAttribute('data-ag-atelier-prev-display');
+      if (prev !== null) {
+        node.style.display = prev;
+        node.removeAttribute('data-ag-atelier-prev-display');
+      } else {
+        node.style.removeProperty('display');
+      }
+      node.removeAttribute('data-ag-atelier-hidden-native');
+    }
+    hiddenNativeNodes = [];
+    if (mountedPanelEl) {
+      mountedPanelEl.removeAttribute('data-ag-atelier-effort-submenu');
+    }
+  }
+
+  function hideNativeNode(node) {
+    if (!node || hiddenNativeNodes.includes(node)) return;
+    node.setAttribute('data-ag-atelier-prev-display', node.style.display || '');
+    node.setAttribute('data-ag-atelier-hidden-native', '1');
+    node.style.display = 'none';
+    hiddenNativeNodes.push(node);
+  }
+
+  function clearSubmenuGuards() {
+    if (typeof submenuGuardCleanup === 'function') {
+      try { submenuGuardCleanup(); } catch {}
+      submenuGuardCleanup = null;
+    }
+    mountedIsSubmenu = false;
+    submenuDirty = false;
+    pendingSubmenuLevel = null;
+    submenuCommitted = false;
+  }
+
+  function flushPendingSubmenuEffort() {
+    if (
+      !mountedIsSubmenu ||
+      !submenuDirty ||
+      submenuCommitted ||
+      !pendingSubmenuLevel ||
+      !mountedPanelEl ||
+      !mountedPanelEl.isConnected
+    ) {
+      return false;
+    }
+    submenuCommitted = true;
+    const targetLevel = pendingSubmenuLevel;
+    const res = activateNativeEffortOption(targetLevel, mountedPanelEl);
+    const appliedLevel = res.level || targetLevel;
+    updateLocalConfig({ effortLevel: appliedLevel }, true);
+    return res.activated;
+  }
+
+  function attachSubmenuStayOpenGuards(panelEl, mountEl) {
+    const stopInside = (ev) => {
+      ev.stopPropagation();
+    };
+    const insideEvents = ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click'];
+    for (let i = 0; i < insideEvents.length; i += 1) {
+      mountEl.addEventListener(insideEvents[i], stopInside);
+    }
+
+    const onWindowPointerDown = (ev) => {
+      if (!mountedPanelEl || !mountedPanelEl.isConnected) return;
+      const target = ev.target;
+      if (target && mountedPanelEl.contains(target)) return;
+      if (target && typeof target.closest === 'function') {
+        const otherMenuItem = target.closest('[role="menuitem"]');
+        if (otherMenuItem && otherMenuItem.getAttribute('aria-expanded') !== 'true') {
+          return;
+        }
+      }
+      flushPendingSubmenuEffort();
+    };
+
+    const onWindowKeyDown = (ev) => {
+      if (!mountedPanelEl || !mountedPanelEl.isConnected) return;
+      if (ev.key === 'Enter' || ev.key === 'Escape') {
+        flushPendingSubmenuEffort();
+      }
+    };
+
+    window.addEventListener('pointerdown', onWindowPointerDown, true);
+    window.addEventListener('keydown', onWindowKeyDown, true);
+
+    submenuGuardCleanup = () => {
+      for (let i = 0; i < insideEvents.length; i += 1) {
+        mountEl.removeEventListener(insideEvents[i], stopInside);
+      }
+      window.removeEventListener('pointerdown', onWindowPointerDown, true);
+      window.removeEventListener('keydown', onWindowKeyDown, true);
+    };
+  }
+
+  function teardownEffortSlider() {
+    clearSubmenuGuards();
+    if (effortSliderController) {
+      try { effortSliderController.destroy(); } catch {}
+      effortSliderController = null;
+    }
+    if (effortMountEl) {
+      effortMountEl.remove();
+      effortMountEl = null;
+    }
+    restoreHiddenNativeEffortNodes();
+    mountedPanelEl = null;
+  }
+
+  function reconcileModelSelectorPanel() {
+    if (!currentConfig.effortSlider) {
+      if (effortSliderController) {
+        teardownEffortSlider();
+      }
+      return;
+    }
+
+    const found = findNativeEffortPanel(document);
+    if (!found || !found.panelEl || !found.panelEl.isConnected) {
+      if (effortSliderController) {
+        teardownEffortSlider();
+      }
+      return;
+    }
+
+    const { panelEl, isSubmenu, nativeInfo } = found;
+    if (nativeInfo.levels.length < 2) {
+      if (effortSliderController) {
+        teardownEffortSlider();
+      }
+      return;
+    }
+
+    const resolvedLevel = nativeInfo.activeLevel || clampLevelToList(currentConfig.effortLevel, nativeInfo.levels);
+
+    if (effortSliderController && mountedPanelEl === panelEl && effortMountEl && effortMountEl.isConnected) {
+      const displayLevel =
+        mountedIsSubmenu && submenuDirty && pendingSubmenuLevel
+          ? clampLevelToList(pendingSubmenuLevel, nativeInfo.levels)
+          : resolvedLevel;
+      if (typeof effortSliderController.setLevels === 'function') {
+        effortSliderController.setLevels(nativeInfo.levels, displayLevel);
+      } else {
+        effortSliderController.setLevel(displayLevel);
+      }
+      return;
+    }
+
+    teardownEffortSlider();
+    mountedPanelEl = panelEl;
+    mountedIsSubmenu = Boolean(isSubmenu);
+    submenuDirty = false;
+    pendingSubmenuLevel = null;
+    submenuCommitted = false;
+
+    effortMountEl = document.createElement('div');
+    effortMountEl.className = 'at-effort-mount';
+    effortMountEl.setAttribute('data-ag-atelier-owned', '1');
+
+    if (isSubmenu) {
+      panelEl.setAttribute('data-ag-atelier-effort-submenu', '1');
+      if (nativeInfo.groupEl && nativeInfo.groupEl !== panelEl) {
+        hideNativeNode(nativeInfo.groupEl);
+      } else {
+        for (let i = 0; i < nativeInfo.options.length; i += 1) {
+          hideNativeNode(nativeInfo.options[i].el);
+        }
+      }
+      panelEl.appendChild(effortMountEl);
+      attachSubmenuStayOpenGuards(panelEl, effortMountEl);
+    } else {
+      const nativeGroup = nativeInfo.groupEl;
+      if (nativeGroup && nativeGroup !== panelEl) {
+        hideNativeNode(nativeGroup);
+        if (nativeGroup.parentNode) {
+          nativeGroup.parentNode.insertBefore(effortMountEl, nativeGroup.nextSibling);
+        } else {
+          panelEl.appendChild(effortMountEl);
+        }
+      } else {
+        panelEl.appendChild(effortMountEl);
+      }
+    }
+
+    effortSliderController = createEffortSlider({
+      mountEl: effortMountEl,
+      panelEl,
+      levels: nativeInfo.levels,
+      initialLevel: resolvedLevel,
+      scene: currentConfig.asciiScene,
+      spillIntensity: currentConfig.effortSpill,
+      reducedMotion: currentConfig.reducedMotion,
+      onChange(nextLevel) {
+        if (isSubmenu) {
+          // Keep Base-UI submenu open while dragging/clicking; commit natively on dismiss
+          submenuDirty = true;
+          submenuCommitted = false;
+          pendingSubmenuLevel = nextLevel;
+          updateLocalConfig({ effortLevel: nextLevel }, true);
+          return;
+        }
+        const res = activateNativeEffortOption(nextLevel, panelEl);
+        const appliedLevel = res.level || nextLevel;
+        updateLocalConfig({ effortLevel: appliedLevel }, true);
+      }
+    });
+  }
+
+  function inferEffortFromText(raw) {
+    const txt = String(raw || '').trim().toLowerCase();
+    if (/extra\\s*high|\\bx-?high\\b|\\bmax\\b/.test(txt)) return 'xhigh';
+    if (/\\blow\\b/.test(txt)) return 'low';
+    if (/\\bmed(?:ium)?\\b/.test(txt)) return 'medium';
+    if (/\\bhigh\\b/.test(txt)) return 'high';
+    return null;
+  }
+
+  function syncTriggerEffortTheme(levelOverride, pass) {
+    const triggerEl = pass ? pass.host('modelSelectorTrigger') : queryHost(document, 'modelSelectorTrigger');
+    if (!triggerEl) return;
+
+    let badgeEl =
+      cachedBadgeEl && cachedBadgeEl.isConnected && triggerEl.contains(cachedBadgeEl)
+        ? cachedBadgeEl
+        : triggerEl.querySelector('.at-model-effort-text, .at-model-effort-pill');
+    if (!badgeEl) {
+      const spans = triggerEl.querySelectorAll('span');
+      for (let i = 0; i < spans.length; i += 1) {
+        const txt = (spans[i].textContent || '').trim().toLowerCase();
+        if (/^(?:·\\s*)?(?:low|medium|med|high|extra\\s*high|xhigh)$/.test(txt)) {
+          badgeEl = spans[i];
+          break;
+        }
+      }
+    }
+    cachedBadgeEl = badgeEl || null;
+
+    const badgeText = badgeEl ? badgeEl.textContent || '' : '';
+    const inferredLevel =
+      inferEffortFromText(badgeText) ||
+      inferEffortFromText(triggerEl.getAttribute('aria-label') || '');
+    const nextLevel = inferredLevel || levelOverride || currentConfig.effortLevel || 'high';
+    const triggerReady =
+      triggerEl.dataset.effort === nextLevel &&
+      triggerEl.getAttribute('data-ag-atelier-effort-badge') === '1';
+
+    if (
+      triggerReady &&
+      badgeEl &&
+      badgeEl.dataset.effort === nextLevel &&
+      badgeEl.getAttribute('data-ag-atelier-effort-badge') === '1' &&
+      badgeText === lastSyncedBadgeText
+    ) {
+      return;
+    }
+
+    if (triggerEl.dataset.effort !== nextLevel) {
+      triggerEl.setAttribute('data-effort', nextLevel);
+    }
+    if (triggerEl.getAttribute('data-ag-atelier-effort-badge') !== '1') {
+      triggerEl.setAttribute('data-ag-atelier-effort-badge', '1');
+    }
+
+    if (badgeEl) {
+      if (badgeEl.dataset.effort !== nextLevel) {
+        badgeEl.setAttribute('data-effort', nextLevel);
+      }
+      if (badgeEl.getAttribute('data-ag-atelier-effort-badge') !== '1') {
+        badgeEl.setAttribute('data-ag-atelier-effort-badge', '1');
+      }
+      lastSyncedBadgeText = badgeText;
+    }
+  }
+
+  function reconcileDom() {
+    if (destroyed) return;
+    const pass = createPassCache();
+    ensureStylesheet();
+    applyRootAttributes();
+    ensureAsciiBackdrop(pass);
+    ensureHeaderControls(pass);
+    reconcileModelSelectorPanel();
+    syncTriggerEffortTheme(undefined, pass);
+  }
+
+  function scheduleReconcile(urgent) {
+    if (destroyed) return;
+    if (urgent) {
+      if (reconcileTimer && reconcileUrgent) return;
+      if (reconcileTimer) {
+        window.clearTimeout(reconcileTimer);
+        reconcileTimer = 0;
+      }
+      reconcileUrgent = true;
+      reconcileTimer = window.setTimeout(() => {
+        reconcileTimer = 0;
+        reconcileUrgent = false;
+        reconcileDom();
+      }, FAST_RECONCILE_MS);
+      return;
+    }
+
+    if (reconcileTimer && reconcileUrgent) return;
+    if (reconcileTimer) {
+      window.clearTimeout(reconcileTimer);
+      reconcileTimer = 0;
+    }
+    reconcileUrgent = false;
+    reconcileTimer = window.setTimeout(() => {
+      reconcileTimer = 0;
+      reconcileDom();
+    }, ROUTINE_RECONCILE_MS);
+  }
+
+  function isAtelierOwnedNode(node) {
+    if (!node) return false;
+    const el = node.nodeType === 1 ? node : node.parentElement;
+    if (!el) return false;
+    if (typeof el.hasAttribute === 'function' && el.hasAttribute('data-ag-atelier-owned')) {
+      return true;
+    }
+    if (typeof el.matches === 'function' && el.matches(ATELIER_OWNED_SELECTOR)) {
+      return true;
+    }
+    if (typeof el.closest === 'function' && el.closest(ATELIER_OWNED_SELECTOR)) {
+      return true;
+    }
+    return false;
+  }
+
+  function isModelPanelRelated(node) {
+    if (!node || node.nodeType !== 1) return false;
+    if (
+      mountedPanelEl &&
+      (node === mountedPanelEl ||
+        (typeof mountedPanelEl.contains === 'function' && mountedPanelEl.contains(node)))
+    ) {
+      return true;
+    }
+    if (typeof node.matches === 'function' && node.matches(MODEL_PANEL_HINT_SELECTOR)) {
+      return true;
+    }
+    if (typeof node.closest === 'function' && node.closest(MODEL_PANEL_HINT_SELECTOR)) {
+      return true;
+    }
+    return false;
+  }
+
+  function isModelPanelMutation(mutation) {
+    if (isModelPanelRelated(mutation.target)) return true;
+    if (mutation.type === 'childList') {
+      const added = mutation.addedNodes;
+      for (let i = 0; i < added.length; i += 1) {
+        const node = added[i];
+        if (node.nodeType !== 1) continue;
+        if (isModelPanelRelated(node)) return true;
+        if (
+          added.length <= 4 &&
+          node.firstElementChild &&
+          typeof node.querySelector === 'function' &&
+          node.querySelector(MODEL_PANEL_HINT_SELECTOR)
+        ) {
+          return true;
+        }
+      }
+      const removed = mutation.removedNodes;
+      for (let i = 0; i < removed.length; i += 1) {
+        const node = removed[i];
+        if (node.nodeType !== 1) continue;
+        if (isModelPanelRelated(node)) return true;
+      }
+    }
+    return false;
+  }
+
+  function isMutationPurelyAtelierOwned(mutation) {
+    if (isAtelierOwnedNode(mutation.target)) {
+      return true;
+    }
+    if (mutation.type === 'childList') {
+      const added = mutation.addedNodes;
+      const removed = mutation.removedNodes;
+      if (added.length > 0 && removed.length === 0) {
+        let allOwned = true;
+        for (let i = 0; i < added.length; i += 1) {
+          if (!isAtelierOwnedNode(added[i])) {
+            allOwned = false;
+            break;
+          }
+        }
+        if (allOwned) return true;
+      }
+    }
+    return false;
+  }
+
+  function updateLocalConfig(patchOrFull, notifyHost) {
+    if (destroyed) return currentConfig;
+    currentConfig = mergeConfig(currentConfig, patchOrFull);
+
+    applyRootAttributes();
+
+    if (asciiController) {
+      asciiController.setScene(currentConfig.asciiScene);
+      asciiController.setOpacity(currentConfig.asciiOpacity);
+      asciiController.setReducedMotion(currentConfig.reducedMotion);
+    }
+
+    if (settingsPopoverController) {
+      settingsPopoverController.updateConfig(currentConfig);
+    }
+
+    syncTriggerEffortTheme(currentConfig.effortLevel);
+
+    if (!currentConfig.effortSlider) {
+      teardownEffortSlider();
+    } else if (effortSliderController) {
+      reconcileModelSelectorPanel();
+      if (effortSliderController) {
+        effortSliderController.setLevel(currentConfig.effortLevel);
+        if (typeof effortSliderController.setScene === 'function') {
+          effortSliderController.setScene(currentConfig.asciiScene);
+        }
+        effortSliderController.setSpillIntensity(currentConfig.effortSpill);
+        effortSliderController.setReducedMotion(currentConfig.reducedMotion);
+      }
+    } else {
+      reconcileModelSelectorPanel();
+    }
+
+    if (notifyHost) {
+      sendHostControl({
+        action: 'setConfig',
+        patch: patchOrFull,
+        config: currentConfig
+      });
+    }
+
+    return { ...currentConfig };
+  }
+
+  function destroyAtelier() {
+    if (destroyed) return;
+    destroyed = true;
+
+    if (reconcileTimer) {
+      window.clearTimeout(reconcileTimer);
+      reconcileTimer = 0;
+    }
+    reconcileUrgent = false;
+    cachedStyleEl = null;
+    cachedSettingsRootEl = null;
+    cachedBadgeEl = null;
+    lastSyncedBadgeText = '';
+
+    if (domObserver) {
+      domObserver.disconnect();
+      domObserver = null;
+    }
+
+    document.removeEventListener('DOMContentLoaded', reconcileDom);
+
+    teardownEffortSlider();
+
+    if (settingsPopoverController) {
+      try { settingsPopoverController.destroy(); } catch {}
+      settingsPopoverController = null;
+    }
+
+    if (injectedTopbarEl) {
+      injectedTopbarEl.remove();
+      injectedTopbarEl = null;
+    }
+
+    if (asciiController) {
+      try { asciiController.destroy(); } catch {}
+      asciiController = null;
+    }
+
+    if (asciiLayerEl) {
+      asciiLayerEl.remove();
+      asciiLayerEl = null;
+    }
+
+    if (asciiScrimEl) {
+      asciiScrimEl.remove();
+      asciiScrimEl = null;
+    }
+
+    const styleEl = document.getElementById(STYLE_ID);
+    if (styleEl) {
+      styleEl.remove();
+    }
+
+    const leftoverOwned = document.querySelectorAll('[data-ag-atelier-owned="1"]');
+    for (let i = 0; i < leftoverOwned.length; i += 1) {
+      leftoverOwned[i].remove();
+    }
+
+    const modeHidden = document.querySelectorAll('.at-chat-only-thread');
+    for (let i = 0; i < modeHidden.length; i += 1) {
+      modeHidden[i].classList.remove('at-chat-only-thread');
+    }
+
+    const root = document.documentElement;
+    if (root) {
+      root.removeAttribute('data-ag-atelier');
+      root.removeAttribute('data-ag-scene');
+      root.removeAttribute('data-ag-mode');
+      root.removeAttribute('data-ag-effort-enabled');
+      root.removeAttribute('data-ag-reduced-motion');
+      root.removeAttribute('data-ag-palette');
+    }
+
+    if (window.__agAtelier === publicApi) {
+      delete window.__agAtelier;
+    }
+  }
+
+  const publicApi = Object.freeze({
+    version: VERSION,
+    applyConfig(patchOrConfig) {
+      return updateLocalConfig(patchOrConfig, false);
+    },
+    getConfig() {
+      return { ...currentConfig };
+    },
+    destroy: destroyAtelier
+  });
+
+  window.__agAtelier = publicApi;
+
+  ensureStylesheet();
+  applyRootAttributes();
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', reconcileDom, { once: true });
+  } else {
+    reconcileDom();
+  }
+
+  if (typeof MutationObserver === 'function') {
+    domObserver = new MutationObserver((mutations) => {
+      if (destroyed) return;
+      let hasRelevant = false;
+      let isUrgent = false;
+      for (let i = 0; i < mutations.length; i += 1) {
+        const mutation = mutations[i];
+        if (isMutationPurelyAtelierOwned(mutation)) {
+          continue;
+        }
+        hasRelevant = true;
+        if (isModelPanelMutation(mutation)) {
+          isUrgent = true;
+          break;
+        }
+      }
+      if (hasRelevant) {
+        scheduleReconcile(isUrgent);
+      }
+    });
+
+    const observeTarget = document.documentElement || document;
+    if (observeTarget) {
+      domObserver.observe(observeTarget, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: [
+          'class',
+          'hidden',
+          'aria-hidden',
+          'aria-pressed',
+          'aria-checked',
+          'aria-selected',
+          'data-state',
+          'data-open',
+          'disabled'
+        ]
+      });
+    }
+  }
+
+  return {
+    mounted: true,
+    version: VERSION,
+    config: { ...currentConfig }
+  };
+})();`;
+}

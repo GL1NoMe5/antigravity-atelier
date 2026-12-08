@@ -1,0 +1,20 @@
+{
+  "name": "antigravity-atelier",
+  "version": "0.4.0",
+  "description": "Zero-RPC, zero-ban-risk tactile visual enhancer for Google Antigravity Desktop App",
+  "type": "module",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "setup": "node src/cli/setup.mjs",
+    "workbench": "node workbench/server.mjs",
+    "install:enhancer": "node src/cli/install.mjs",
+    "start:atelier": "node src/cli/start.mjs",
+    "stop:atelier": "node src/cli/start.mjs --stop",
+    "inject": "node src/runtime/injector.mjs",
+    "watch": "node src/runtime/injector.mjs --watch",
+    "remove": "node src/cli/remove.mjs",
+    "test": "node --test test/*.test.mjs"
+  }
+}

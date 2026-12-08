@@ -1,0 +1,1004 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import vm from 'node:vm';
+import { fileURLToPath } from 'node:url';
+
+import {
+  DEFAULT_CONFIG,
+  VALID_ASCII_SCENES,
+  VALID_SCENES,
+  VALID_EFFORT_LEVELS,
+  SCENE_PALETTE_MAP,
+  getPaletteForScene,
+  sanitizeConfig,
+  mergeConfig,
+  isValidPatchKey,
+} from '../src/config/schema.mjs';
+import {
+  loadConfig,
+  saveConfig,
+  updateConfig,
+  removeConfigFile,
+} from '../src/config/store.mjs';
+import {
+  HOST_SELECTORS,
+  REQUIRED_SELECTOR_KEYS,
+  getSelectorTiers,
+  queryHost,
+  queryHostAll,
+  inspectNativeEffortOptions,
+  findNativeEffortPanel,
+  activateNativeEffortOption,
+} from '../src/compat/selectors.mjs';
+import { parseInstallArgs, getInstallStatus, installAtelier } from '../src/cli/install.mjs';
+import { parseRemoveArgs, formatUninstallSummary } from '../src/cli/remove.mjs';
+import { parseStartArgs, startAtelierWatcher, stopAtelierWatcher } from '../src/cli/start.mjs';
+import { parseSetupArgs, startSetupServer } from '../src/cli/setup.mjs';
+import { ICON_NAMES } from '../src/ui/icons.mjs';
+import { parseInjectorArgs } from '../src/runtime/injector.mjs';
+import {
+  ATELIER_VERSION,
+  ATELIER_STYLE_ID,
+  DESTROY_EXPRESSION,
+  compactCss,
+  buildInjectBundle,
+} from '../src/runtime/bundle-builder.mjs';
+import {
+  REMOTE_DEBUG_FLAG,
+  addDebugFlagToArgs,
+  stripDebugFlagFromArgs,
+  createMockLnkBuffer,
+  parseLnkBuffer,
+  addDebugFlagToLnkBuffer,
+  stripDebugFlagFromLnkBuffer,
+  patchShortcutsWithDebugFlag,
+  revertShortcutsDebugFlag,
+  uninstallAtelier,
+} from '../src/runtime/uninstall.mjs';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const ROOT_DIR = path.resolve(__dirname, '..');
+
+/* -------------------------------------------------------------------------- */
+/* 1. src/config/schema.mjs (v2 scene-driven tokens)                          */
+/* -------------------------------------------------------------------------- */
+
+test('schema v4: DEFAULT_CONFIG is scene-driven (no palette or mode keys) and VALID_* enums are frozen', () => {
+  assert.ok(Object.isFrozen(DEFAULT_CONFIG));
+  assert.equal(Object.hasOwn(DEFAULT_CONFIG, 'palette'), false);
+  assert.equal(Object.hasOwn(DEFAULT_CONFIG, 'mode'), false);
+  assert.deepEqual([...VALID_ASCII_SCENES], ['off', 'underwater', 'beach', 'milkyway']);
+  assert.equal(VALID_SCENES, VALID_ASCII_SCENES);
+  assert.deepEqual([...VALID_EFFORT_LEVELS], ['low', 'medium', 'high', 'xhigh']);
+
+  assert.equal(DEFAULT_CONFIG.asciiScene, 'milkyway');
+  assert.equal(DEFAULT_CONFIG.asciiOpacity, 0.9);
+  assert.equal(DEFAULT_CONFIG.effortSlider, true);
+  assert.equal(DEFAULT_CONFIG.effortSpill, 0.85);
+  assert.equal(DEFAULT_CONFIG.effortLevel, 'high');
+  assert.equal(DEFAULT_CONFIG.reducedMotion, false);
+
+  assert.equal(SCENE_PALETTE_MAP.milkyway, 'milkyway');
+  assert.equal(getPaletteForScene('underwater'), 'underwater');
+  assert.equal(getPaletteForScene('beach'), 'beach');
+  assert.equal(getPaletteForScene('off'), 'off');
+  assert.equal(getPaletteForScene('bogus'), 'milkyway');
+});
+
+test('schema v4: sanitizeConfig clamps numbers, strips legacy palette/mode cleanly, and drops unknown keys', () => {
+  assert.deepEqual(sanitizeConfig(null), { ...DEFAULT_CONFIG });
+  assert.deepEqual(sanitizeConfig(undefined), { ...DEFAULT_CONFIG });
+  assert.deepEqual(sanitizeConfig(['not', 'an', 'object']), { ...DEFAULT_CONFIG });
+
+  // Legacy saved config with palette & mode drops both cleanly
+  const fromLegacy = sanitizeConfig({
+    palette: 'plum',
+    mode: 'chat',
+    asciiScene: 'underwater',
+    asciiOpacity: 0.65,
+  });
+  assert.equal(Object.hasOwn(fromLegacy, 'palette'), false);
+  assert.equal(Object.hasOwn(fromLegacy, 'mode'), false);
+  assert.equal(fromLegacy.asciiScene, 'underwater');
+  assert.equal(fromLegacy.asciiOpacity, 0.65);
+
+  // Alias support: scene or palette matching a valid scene name upgrades gracefully
+  assert.equal(sanitizeConfig({ scene: 'beach' }).asciiScene, 'beach');
+  assert.equal(sanitizeConfig({ palette: 'underwater' }).asciiScene, 'underwater');
+
+  const sanitized = sanitizeConfig({
+    palette: 'neon-cyberpunk',
+    mode: 'turbo',
+    asciiScene: 'matrix',
+    asciiOpacity: 2.75,
+    effortSlider: 'yes',
+    effortSpill: -0.4,
+    effortLevel: 'ultra',
+    reducedMotion: 1,
+    unknownKey: 'injected',
+    __proto__: { polluted: true },
+  });
+
+  assert.deepEqual(sanitized, {
+    asciiScene: 'milkyway',
+    asciiOpacity: 1,
+    effortSlider: true,
+    effortSpill: 0,
+    effortLevel: 'high',
+    reducedMotion: false,
+  });
+  assert.equal(Object.hasOwn(sanitized, 'unknownKey'), false);
+  assert.equal(Object.hasOwn(sanitized, 'palette'), false);
+  assert.equal(Object.hasOwn(sanitized, 'mode'), false);
+  assert.equal(({}).polluted, undefined);
+
+  // NaN / Infinity fall back to default
+  const nanClamped = sanitizeConfig({
+    asciiOpacity: Number.NaN,
+    effortSpill: Number.POSITIVE_INFINITY,
+  });
+  assert.equal(nanClamped.asciiOpacity, DEFAULT_CONFIG.asciiOpacity);
+  assert.equal(nanClamped.effortSpill, DEFAULT_CONFIG.effortSpill);
+});
+
+test('schema v4: mergeConfig applies valid partial patches and ignores deprecated/invalid keys', () => {
+  const base = sanitizeConfig({
+    asciiScene: 'underwater',
+    asciiOpacity: 0.72,
+    effortSlider: false,
+    effortSpill: 0.4,
+    effortLevel: 'xhigh',
+    reducedMotion: true,
+  });
+
+  const merged = mergeConfig(base, {
+    asciiScene: 'beach',
+    asciiOpacity: 1.5,
+    mode: 'chat', // deprecated key ignored
+    palette: 'warm', // deprecated v1 key ignored
+    effortLevel: 'low',
+    extraBogus: 123,
+  });
+
+  assert.deepEqual(merged, {
+    asciiScene: 'beach',
+    asciiOpacity: 1,
+    effortSlider: false,
+    effortSpill: 0.4,
+    effortLevel: 'low',
+    reducedMotion: true,
+  });
+  assert.equal(Object.hasOwn(merged, 'palette'), false);
+  assert.equal(Object.hasOwn(merged, 'mode'), false);
+
+  // Non-object patch returns sanitized base unchanged
+  assert.deepEqual(mergeConfig(base, null), base);
+});
+
+test('schema v4: isValidPatchKey rejects deprecated palette/mode, prototype keys, and unknown keys', () => {
+  for (const key of Object.keys(DEFAULT_CONFIG)) {
+    assert.equal(isValidPatchKey(key), true);
+  }
+  for (const bad of ['palette', 'mode', '__proto__', 'constructor', 'toString', 'valueOf', 'foo', '', 42, null]) {
+    assert.equal(isValidPatchKey(bad), false);
+  }
+});
+
+test('schema v2: schema.mjs has zero node:* imports (browser-safe ESM)', async () => {
+  const src = await fs.readFile(path.join(ROOT_DIR, 'src', 'config', 'schema.mjs'), 'utf8');
+  assert.equal(/['"]node:/.test(src), false);
+});
+
+/* -------------------------------------------------------------------------- */
+/* 2. src/config/store.mjs (strictly isolated in temp dir)                    */
+/* -------------------------------------------------------------------------- */
+
+test('store: atomic saveConfig, loadConfig, updateConfig, removeConfigFile in isolated temp dir', async () => {
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'ag-atelier-store-test-'));
+  const cfgPath = path.join(tmpDir, 'nested', 'antigravity-atelier.json');
+
+  try {
+    // Missing file gracefully returns DEFAULT_CONFIG
+    const initial = await loadConfig(cfgPath);
+    assert.deepEqual(initial, { ...DEFAULT_CONFIG });
+
+    // Remove on non-existent file returns removed: false
+    const removeMissing = await removeConfigFile(cfgPath);
+    assert.equal(removeMissing.removed, false);
+    assert.equal(removeMissing.path, cfgPath);
+
+    // Save sanitized config atomically (legacy palette & bogus keys stripped)
+    const saved = await saveConfig(
+      { palette: 'plum', asciiScene: 'underwater', asciiOpacity: 1.8, bogus: true },
+      cfgPath
+    );
+    assert.equal(Object.hasOwn(saved, 'palette'), false);
+    assert.equal(saved.asciiScene, 'underwater');
+    assert.equal(saved.asciiOpacity, 1);
+
+    // No stray .tmp files left behind
+    const dirEntries = await fs.readdir(path.dirname(cfgPath));
+    assert.deepEqual(dirEntries, ['antigravity-atelier.json']);
+
+    // Load back matches saved config
+    const loaded = await loadConfig({ configPath: cfgPath });
+    assert.deepEqual(loaded, saved);
+
+    // updateConfig merges patch and persists (deprecated mode is stripped cleanly)
+    const updated = await updateConfig({ mode: 'chat', effortLevel: 'xhigh' }, cfgPath);
+    assert.equal(updated.asciiScene, 'underwater');
+    assert.equal(Object.hasOwn(updated, 'mode'), false);
+    assert.equal(updated.effortLevel, 'xhigh');
+
+    // Corrupt JSON falls back cleanly to DEFAULT_CONFIG
+    await fs.writeFile(cfgPath, '{ corrupt json !!!', 'utf8');
+    const fallback = await loadConfig(cfgPath);
+    assert.deepEqual(fallback, { ...DEFAULT_CONFIG });
+
+    // removeConfigFile deletes cleanly
+    const removed = await removeConfigFile(cfgPath);
+    assert.equal(removed.removed, true);
+    await assert.rejects(() => fs.stat(cfgPath), { code: 'ENOENT' });
+  } finally {
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  }
+});
+
+/* -------------------------------------------------------------------------- */
+/* 3. src/compat/selectors.mjs & Pure-DOM Chat Adapter                        */
+/* -------------------------------------------------------------------------- */
+
+test('selectors v2: contract defines all 16 required keys with primary + fallback arrays', () => {
+  const expectedKeys = [
+    'shell',
+    'sidebarSplit',
+    'mainContentBody',
+    'conversationView',
+    'composerBox',
+    'composerFooter',
+    'modelSelectorTrigger',
+    'modelSelectorPanel',
+    'effortGroupRow',
+    'effortOption',
+    'overviewPanelHost',
+    'conversationList',
+    'conversationItem',
+    'conversationTitle',
+    'conversationTime',
+    'newChatButton',
+  ];
+
+  for (const key of expectedKeys) {
+    assert.ok(REQUIRED_SELECTOR_KEYS.includes(key), `Missing selector key "${key}"`);
+    const tiers = getSelectorTiers(key);
+    assert.ok(Array.isArray(tiers) && tiers.length >= 2, `Expected >=2 selector tiers for "${key}"`);
+    for (const sel of tiers) {
+      assert.equal(typeof sel, 'string');
+      assert.ok(sel.trim().length > 0);
+    }
+  }
+  assert.deepEqual([...getSelectorTiers('nonexistentKey')], []);
+});
+
+test('selectors v2: queryHost and queryHostAll respect primary->fallback order and deduplicate', () => {
+  const elA = { id: 'a' };
+  const elB = { id: 'b' };
+  const primaryPanelSel = HOST_SELECTORS.modelSelectorPanel[0];
+  const fallbackPanelSel = HOST_SELECTORS.modelSelectorPanel[1];
+
+  const mockDoc = {
+    querySelector(sel) {
+      if (sel === primaryPanelSel) return null;
+      if (sel === fallbackPanelSel) return elA;
+      return null;
+    },
+    querySelectorAll(sel) {
+      if (sel === HOST_SELECTORS.effortOption[0]) {
+        return [elA, elB, elA]; // intentional duplicate
+      }
+      return [];
+    },
+  };
+
+  assert.equal(queryHost(mockDoc, 'modelSelectorPanel'), elA);
+  assert.equal(queryHost(mockDoc, 'unknownKey'), null);
+  assert.deepEqual(queryHostAll(mockDoc, 'effortOption'), [elA, elB]);
+  assert.deepEqual(queryHostAll(null, 'effortOption'), []);
+});
+
+test('effort inspector v4: reads real enabled native effort buttons and activates target button', () => {
+  const clicked = [];
+  function makeBtn(level, { hidden = false, disabled = false, pressed = false } = {}) {
+    const attrs = new Map([
+      ['data-effort', level],
+      ['aria-pressed', pressed ? 'true' : 'false'],
+    ]);
+    return {
+      hidden,
+      disabled,
+      style: { display: '' },
+      textContent: level === 'xhigh' ? 'Extra High' : level,
+      getAttribute(k) {
+        return attrs.has(k) ? attrs.get(k) : null;
+      },
+      click() {
+        clicked.push(level);
+        attrs.set('aria-pressed', 'true');
+      },
+    };
+  }
+
+  const bLow = makeBtn('low');
+  const bMed = makeBtn('medium');
+  const bHigh = makeBtn('high', { pressed: true });
+  const bXHigh = makeBtn('xhigh');
+  const group = {
+    querySelectorAll(sel) {
+      if (sel === '[data-testid="model-selector-effort-option"]') {
+        return [bLow, bMed, bHigh, bXHigh];
+      }
+      return [];
+    },
+  };
+  const panel = {
+    querySelector(sel) {
+      if (sel === '[data-testid="model-selector-effort-group"]') return group;
+      return null;
+    },
+    querySelectorAll() {
+      return [];
+    },
+  };
+
+  // Model with 4 enabled options (e.g. Neon / Hydrogen)
+  const fullInfo = inspectNativeEffortOptions(panel);
+  assert.deepEqual(fullInfo.levels, ['low', 'medium', 'high', 'xhigh']);
+  assert.equal(fullInfo.activeLevel, 'high');
+
+  // Carbon/Sonnet/Opus with disabled/hidden xhigh exposes strictly 3 stops
+  bXHigh.hidden = true;
+  bXHigh.disabled = true;
+  const carbonInfo = inspectNativeEffortOptions(panel);
+  assert.deepEqual(carbonInfo.levels, ['low', 'medium', 'high']);
+
+  // Activating 'medium' clicks the real underlying native button
+  const act = activateNativeEffortOption('medium', panel);
+  assert.deepEqual(act, { activated: true, level: 'medium' });
+  assert.deepEqual(clicked, ['medium']);
+
+  // Model list rows containing "Gemini 4 Neon Extra High" or "Claude Opus 5.5 Medium" MUST NOT be misclassified as effort options
+  const modelMenu = {
+    isConnected: true,
+    textContent: 'Model Gemini 4 Neon Extra High Gemini 4 Carbon Medium Claude Opus 5.5 Medium View Usage',
+    getAttribute: () => null,
+    querySelector: () => null,
+    querySelectorAll(sel) {
+      if (sel.includes('menuitem')) {
+        return [
+          { textContent: 'Gemini 4 Neon Extra High', getAttribute: () => null, style: {} },
+          { textContent: 'Gemini 4 Carbon Medium', getAttribute: () => null, style: {} },
+          { textContent: 'Claude Opus 5.5 Medium', getAttribute: () => null, style: {} },
+        ];
+      }
+      return [];
+    },
+  };
+  assert.deepEqual(inspectNativeEffortOptions(modelMenu).levels, []);
+
+  // Standalone "Thinking effort" submenu is cleanly detected by findNativeEffortPanel()
+  const subMenu = {
+    isConnected: true,
+    textContent: 'Thinking effort Low Medium High Extra High',
+    getAttribute: () => null,
+    querySelector: () => null,
+    querySelectorAll(sel) {
+      if (sel.includes('menuitem')) {
+        return [
+          { textContent: 'Low', getAttribute: () => null, style: {} },
+          { textContent: 'Medium', getAttribute: () => null, style: {} },
+          { textContent: 'High', getAttribute: () => null, style: {} },
+          { textContent: 'Extra High', getAttribute: (k) => (k === 'aria-checked' ? 'true' : null), style: {} },
+        ];
+      }
+      return [];
+    },
+  };
+  const foundSub = findNativeEffortPanel({
+    querySelectorAll: () => [modelMenu, subMenu],
+  });
+  assert.equal(foundSub?.panelEl, subMenu);
+  assert.equal(foundSub?.isSubmenu, true);
+  assert.deepEqual(foundSub?.nativeInfo.levels, ['low', 'medium', 'high', 'xhigh']);
+  assert.equal(foundSub?.nativeInfo.activeLevel, 'xhigh');
+
+  // Base-UI nested submenu: inner <span data-testid="model-selector-effort-option"> inside [role="menuitemradio"] inside [role="group"]
+  const baseClicks = [];
+  const baseRows = [];
+  const baseSpans = [];
+  const baseGroup = {
+    style: { display: '' },
+    getAttribute: () => null,
+    contains: (node) => baseRows.includes(node) || baseSpans.includes(node),
+  };
+  for (const [lvl, label, isChecked] of [
+    ['low', 'Low', false],
+    ['medium', 'Medium', false],
+    ['high', 'High', false],
+    ['xhigh', 'Extra High', true],
+  ]) {
+    const row = {
+      style: { display: '' },
+      textContent: label,
+      getAttribute: (k) => (k === 'role' ? 'menuitemradio' : k === 'aria-checked' ? String(isChecked) : null),
+      hasAttribute: (k) => isChecked && k === 'data-checked',
+      closest: (sel) => (sel.includes('group') ? baseGroup : null),
+      click: () => baseClicks.push(lvl),
+    };
+    const innerSpan = {
+      style: { display: '' },
+      textContent: label,
+      getAttribute: (k) => (k === 'data-effort' ? lvl : k === 'data-testid' ? 'model-selector-effort-option' : null),
+      hasAttribute: () => false,
+      closest: (sel) => (sel.includes('menuitemradio') ? row : null),
+    };
+    baseRows.push(row);
+    baseSpans.push(innerSpan);
+  }
+  const baseSubmenu = {
+    isConnected: true,
+    textContent: 'Thinking effort Low Medium High Extra High',
+    getAttribute: () => null,
+    contains: (node) => node === baseGroup || baseRows.includes(node) || baseSpans.includes(node),
+    querySelector: () => null,
+    querySelectorAll: (sel) => (sel === '[data-testid="model-selector-effort-option"]' ? baseSpans : []),
+  };
+  const baseInfo = inspectNativeEffortOptions(baseSubmenu);
+  assert.equal(baseInfo.groupEl, baseGroup);
+  assert.equal(baseInfo.activeLevel, 'xhigh');
+  assert.deepEqual(baseInfo.levels, ['low', 'medium', 'high', 'xhigh']);
+  assert.equal(baseInfo.options[3].el, baseRows[3]);
+  activateNativeEffortOption('low', baseSubmenu);
+  assert.deepEqual(baseClicks, ['low']);
+});
+
+test('cli connectors: install, remove, and injector argument parsers and isolated status check work cleanly', async () => {
+  assert.deepEqual(parseInstallArgs(['--status', '--json']), {
+    mode: 'status',
+    dryRun: false,
+    patchShortcuts: true,
+    injectIfLive: true,
+    startWatcher: false,
+    port: undefined,
+    json: true,
+    help: false,
+  });
+  assert.equal(parseInstallArgs(['--start']).startWatcher, true);
+  assert.equal(parseRemoveArgs(['--dry-run', '--port=9222']).dryRun, true);
+  assert.equal(parseRemoveArgs(['--dry-run', '--port=9222']).port, '9222');
+  assert.equal(parseInjectorArgs(['--watch', '--quiet', '--port=9333']).watch, true);
+  assert.equal(parseInjectorArgs(['--watch', '--quiet', '--port=9333']).port, '9333');
+  assert.deepEqual(parseStartArgs(['--foreground', '--dry-run', '--json', '--port=9222']), {
+    mode: 'foreground',
+    stop: false,
+    dryRun: true,
+    json: true,
+    port: '9222',
+    help: false,
+  });
+  assert.equal(parseStartArgs(['--stop']).stop, true);
+  assert.ok(ICON_NAMES.includes('copy'), 'icons.mjs should export copy icon');
+
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'ag-atelier-cli-status-'));
+  try {
+    const status = await getInstallStatus({
+      homeDir: tmpDir,
+      shortcutPaths: [],
+      skipCdp: true,
+    });
+    assert.equal(status.version, ATELIER_VERSION);
+    assert.equal(status.pluginInstalled, false);
+    assert.equal(status.cdp.active, false);
+
+    // Launcher dry-run and stop on missing lock
+    const dryStart = await startAtelierWatcher({ homeDir: tmpDir, dryRun: true });
+    assert.equal(dryStart.ok, true);
+    assert.equal(dryStart.dryRun, true);
+    assert.equal(dryStart.wouldStart, true);
+    assert.equal(dryStart.alreadyRunning, false);
+
+    const stopNone = await stopAtelierWatcher({ homeDir: tmpDir });
+    assert.equal(stopNone.ok, true);
+    assert.equal(stopNone.stopped, false);
+
+    // Isolated install emits transparent Start Antigravity Atelier.cmd launcher
+    const installRes = await installAtelier({
+      homeDir: tmpDir,
+      patchShortcuts: false,
+      injectIfLive: false,
+      startWatcher: false,
+    });
+    assert.equal(installRes.ok, true);
+    assert.ok(installRes.launcherPath.endsWith('Start Antigravity Atelier.cmd'));
+    const cmdText = await fs.readFile(installRes.launcherPath, 'utf8');
+    assert.ok(cmdText.includes('start.mjs'));
+
+    const summary = formatUninstallSummary({
+      dryRun: true,
+      watcher: { stopped: false, foundLock: false },
+      liveWindows: { connected: false, revertedTargets: 0 },
+      shortcuts: { revertedCount: 0, scanned: 0 },
+      configFile: { removed: false, wouldRemove: false, path: 'cfg' },
+      pluginDir: { removed: false, wouldRemove: false, path: 'dir' },
+    });
+    assert.ok(summary.includes('Uninstall Dry Run'));
+  } finally {
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  }
+});
+
+/* -------------------------------------------------------------------------- */
+/* 4. src/runtime/bundle-builder.mjs (v2 bundle + DESTROY_EXPRESSION)         */
+/* -------------------------------------------------------------------------- */
+
+test('bundle-builder v4: compactCss shrinks CSS safely without breaking calc(), @supports, strings, or descendant pseudo-selectors', () => {
+  const sample = `
+    /* Block comment */
+    [data-ag-atelier="1"] :not(.foo) > .bar {
+      --at-sidebar: rgba(10, 12, 21, 0.76);
+      content: "/* keep inside string */";
+      top: calc(100% + 9px);
+      max-width: calc(100vw - 24px);
+    }
+    @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+      @media (prefers-reduced-motion: reduce) {
+        .a { opacity: 1; }
+      }
+    }
+  `;
+  const out = compactCss(sample);
+  assert.equal(out.includes('Block comment'), false);
+  assert.ok(out.includes('content:"/* keep inside string */"'));
+  assert.ok(out.includes('calc(100% + 9px)'));
+  assert.ok(out.includes('calc(100vw - 24px)'));
+  assert.ok(out.includes('[data-ag-atelier="1"] :not(.foo)>.bar{'));
+  assert.ok(out.includes('@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){'));
+  assert.ok(out.includes('@media (prefers-reduced-motion:reduce){'));
+  assert.ok(out.length < sample.length * 0.85);
+});
+
+test('bundle-builder v4: produces valid JS syntax without Chat mode, eval, or external links, with CSS, icons, effort badge theming, and DESTROY_EXPRESSION', () => {
+  const bundle = buildInjectBundle({
+    rootDir: ROOT_DIR,
+    config: { mode: 'chat', asciiScene: 'underwater', effortLevel: 'xhigh' },
+  });
+
+  assert.equal(typeof bundle, 'string');
+  assert.ok(bundle.length > 5000, 'Expected non-trivial compiled bundle');
+
+  // Must parse as valid JavaScript without executing
+  assert.doesNotThrow(() => new vm.Script(bundle, { filename: 'atelier-bundle-v4.js' }));
+  assert.doesNotThrow(() => new vm.Script(DESTROY_EXPRESSION, { filename: 'atelier-destroy-v4.js' }));
+
+  // Must contain ZERO eval(, new Function(, or gemini.google.com
+  assert.equal(/(?<![.\w$])eval\s*\(/.test(bundle), false, 'Bundle must not contain eval(');
+  assert.equal(/\bnew\s+Function\s*\(/.test(bundle), false, 'Bundle must not contain new Function(');
+  assert.equal(/gemini\.google\.com/i.test(bundle), false, 'Bundle must not reference gemini.google.com');
+
+  // Chat mode modules & CSS must be completely removed from the runtime bundle
+  assert.equal(bundle.includes('createModeSwitcher'), false, 'Bundle must not include removed mode-switcher');
+  assert.equal(bundle.includes('createChatSwitcher'), false, 'Bundle must not include removed chat-switcher');
+  assert.equal(bundle.includes('createHostChatAdapter'), false, 'Bundle must not include removed chat adapter');
+  assert.equal(bundle.includes('.at-chat-rail'), false, 'Bundle must not include removed chat rail CSS');
+  assert.equal(bundle.includes('.at-mode-switcher'), false, 'Bundle must not include removed mode switcher CSS');
+  assert.equal(bundle.includes('refreshChats'), false, 'Bundle must not expose removed refreshChats');
+  assert.equal(bundle.includes('"mode":'), false, 'Bundled initial config must strip deprecated mode key');
+
+  // Must include CSS tokens/rules from all three stylesheets
+  assert.ok(bundle.includes('--at-sidebar'), 'Bundle should include tokens.css variables');
+  assert.ok(bundle.includes('--at-effort-low'), 'Bundle should include themed effort badge CSS tokens');
+  assert.ok(bundle.includes('prefers-reduced-motion'), 'Bundle should include motion.css rules');
+  assert.ok(bundle.includes(ATELIER_STYLE_ID), 'Bundle should include ATELIER_STYLE_ID');
+
+  // Must include active modules & mount window.__agAtelier API
+  assert.ok(bundle.includes('createLogoMark'), 'Bundle should include icons.mjs');
+  assert.ok(bundle.includes('createSettingsPopover'), 'Bundle should include settings-popover.mjs');
+  assert.ok(bundle.includes('createEffortSlider'), 'Bundle should include effort-slider.mjs');
+  assert.ok(bundle.includes('createAsciiBackground'), 'Bundle should include ascii-canvas.mjs');
+  assert.ok(bundle.includes('syncTriggerEffortTheme'), 'Bundle should include composer effort badge theming');
+  assert.ok(bundle.includes('window.__agAtelier'), 'Bundle should mount window.__agAtelier');
+  assert.ok(bundle.includes('applyConfig'), 'Bundle should expose applyConfig');
+  assert.ok(bundle.includes('getConfig'), 'Bundle should expose getConfig');
+  assert.ok(bundle.includes('destroy'), 'Bundle should expose destroy');
+  assert.ok(bundle.includes(ATELIER_VERSION), 'Bundle should embed version');
+
+  // Must carry the requested sanitized initial config (scene-driven, no palette/mode)
+  assert.ok(bundle.includes('"asciiScene":"underwater"'));
+  assert.ok(bundle.includes('"effortLevel":"xhigh"'));
+
+  // DESTROY_EXPRESSION must clean up __agAtelier, style id, effort badges, legacy chat-rail/mode attrs, and root attrs
+  assert.ok(DESTROY_EXPRESSION.includes('window.__agAtelier'));
+  assert.ok(DESTROY_EXPRESSION.includes(ATELIER_STYLE_ID));
+  assert.ok(DESTROY_EXPRESSION.includes('data-ag-atelier-effort-badge'));
+  assert.ok(DESTROY_EXPRESSION.includes('.at-chat-rail'));
+  assert.ok(DESTROY_EXPRESSION.includes('data-ag-scene'));
+});
+
+test('bundle-builder v2: DESTROY_EXPRESSION cleanly tears down mocked window/document state', () => {
+  const removedAttrs = [];
+  let destroyCalled = false;
+  let styleRemoved = false;
+  let ownedRemoved = 0;
+
+  const mockHidden = {
+    style: {
+      display: 'none',
+      removeProperty(prop) {
+        if (prop === 'display') this.display = '';
+      },
+    },
+    attrs: new Map([
+      ['data-ag-atelier-hidden-native', '1'],
+      ['data-ag-atelier-prev-display', 'flex'],
+    ]),
+    getAttribute(k) {
+      return this.attrs.has(k) ? this.attrs.get(k) : null;
+    },
+    removeAttribute(k) {
+      this.attrs.delete(k);
+    },
+  };
+
+  const sandbox = {
+    window: {
+      __agAtelier: {
+        destroy() {
+          destroyCalled = true;
+        },
+      },
+      __agAtelierDocScriptIds: ['1'],
+    },
+    document: {
+      getElementById(id) {
+        if (id === ATELIER_STYLE_ID) {
+          return {
+            remove() {
+              styleRemoved = true;
+            },
+          };
+        }
+        return null;
+      },
+      querySelectorAll(sel) {
+        if (sel.includes('.at-chat-rail')) {
+          return [
+            { remove() { ownedRemoved += 1; } },
+            { remove() { ownedRemoved += 1; } },
+          ];
+        }
+        if (sel.includes('data-ag-atelier-hidden-native')) {
+          return [mockHidden];
+        }
+        return [];
+      },
+      documentElement: {
+        removeAttribute(attr) {
+          removedAttrs.push(attr);
+        },
+      },
+    },
+  };
+
+  const result = vm.runInNewContext(DESTROY_EXPRESSION, sandbox);
+
+  assert.equal(result?.reverted, true);
+  assert.equal(destroyCalled, true);
+  assert.equal(styleRemoved, true);
+  assert.equal(ownedRemoved, 2);
+  assert.equal(mockHidden.style.display, 'flex');
+  assert.equal(sandbox.window.__agAtelier, undefined);
+  assert.ok(removedAttrs.includes('data-ag-atelier'));
+  assert.ok(removedAttrs.includes('data-ag-scene'));
+  assert.ok(removedAttrs.includes('data-ag-mode'));
+  assert.ok(removedAttrs.includes('data-ag-effort-enabled'));
+});
+
+/* -------------------------------------------------------------------------- */
+/* 5. src/runtime/uninstall.mjs & .lnk shortcut flag stripping                */
+/* -------------------------------------------------------------------------- */
+
+test('uninstall: addDebugFlagToArgs and stripDebugFlagFromArgs are idempotent and preserve user args', () => {
+  const addedEmpty = addDebugFlagToArgs('');
+  assert.equal(addedEmpty, REMOTE_DEBUG_FLAG);
+  assert.equal(addDebugFlagToArgs(addedEmpty), REMOTE_DEBUG_FLAG);
+  assert.equal(stripDebugFlagFromArgs(addedEmpty), '');
+
+  const originalArgs = '--disable-gpu --lang=ru';
+  const patched = addDebugFlagToArgs(originalArgs);
+  assert.equal(patched, `--disable-gpu --lang=ru ${REMOTE_DEBUG_FLAG}`);
+  assert.equal(addDebugFlagToArgs(patched), patched);
+  assert.equal(stripDebugFlagFromArgs(patched), originalArgs);
+
+  assert.equal(
+    stripDebugFlagFromArgs(`--foo "${REMOTE_DEBUG_FLAG}" --bar`),
+    '--foo --bar'
+  );
+  assert.equal(
+    addDebugFlagToArgs('--remote-debugging-port=9222'),
+    '--remote-debugging-port=9222'
+  );
+});
+
+test('uninstall: binary .lnk buffer add + strip is lossless (Unicode, ANSI, and pre-existing args)', () => {
+  const extraData = Buffer.from([0x10, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0xa0, 1, 2, 3, 4, 5, 6, 7, 8, 0, 0, 0, 0]);
+  const originalUni = createMockLnkBuffer({
+    name: 'Antigravity',
+    arguments: null,
+    isUnicode: true,
+    extraData,
+  });
+
+  const parsedOrig = parseLnkBuffer(originalUni);
+  assert.equal(parsedOrig.isValid, true);
+  assert.equal(parsedOrig.arguments, null);
+
+  const addedUni = addDebugFlagToLnkBuffer(originalUni);
+  assert.equal(addedUni.changed, true);
+  assert.equal(addedUni.nextArgs, REMOTE_DEBUG_FLAG);
+  assert.equal(parseLnkBuffer(addedUni.buffer).arguments, REMOTE_DEBUG_FLAG);
+
+  const addedAgain = addDebugFlagToLnkBuffer(addedUni.buffer);
+  assert.equal(addedAgain.changed, false);
+
+  const strippedUni = stripDebugFlagFromLnkBuffer(addedUni.buffer);
+  assert.equal(strippedUni.changed, true);
+  assert.equal(strippedUni.nextArgs, '');
+  assert.equal(Buffer.compare(strippedUni.buffer, originalUni), 0);
+
+  const originalAnsi = createMockLnkBuffer({
+    name: 'Antigravity',
+    arguments: '--ozone-platform=auto',
+    isUnicode: false,
+  });
+  const addedAnsi = addDebugFlagToLnkBuffer(originalAnsi);
+  assert.equal(addedAnsi.changed, true);
+  assert.equal(
+    parseLnkBuffer(addedAnsi.buffer).arguments,
+    `--ozone-platform=auto ${REMOTE_DEBUG_FLAG}`
+  );
+  const strippedAnsi = stripDebugFlagFromLnkBuffer(addedAnsi.buffer);
+  assert.equal(strippedAnsi.changed, true);
+  assert.equal(Buffer.compare(strippedAnsi.buffer, originalAnsi), 0);
+});
+
+test('uninstall: isolated temp-dir shortcut patch/revert and full uninstallAtelier report', async () => {
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'ag-atelier-uninstall-test-'));
+  try {
+    const lnkPath = path.join(tmpDir, 'Antigravity.lnk');
+    const backupDir = path.join(tmpDir, 'backups');
+    const cfgPath = path.join(tmpDir, '.gemini', 'config', 'antigravity-atelier.json');
+    const pluginDir = path.join(tmpDir, '.gemini', 'config', 'plugins', 'antigravity-atelier');
+    const lockPath = path.join(tmpDir, '.gemini', 'config', 'antigravity-atelier-watch.lock.json');
+    const watchLogPath = path.join(tmpDir, '.gemini', 'config', 'antigravity-atelier-watch.log');
+
+    const origLnk = createMockLnkBuffer({ name: 'Antigravity', arguments: null });
+    await fs.writeFile(lnkPath, origLnk);
+    await saveConfig({ asciiScene: 'beach' }, cfgPath);
+    await fs.writeFile(watchLogPath, '[Atelier] test log\n', 'utf8');
+    await fs.mkdir(pluginDir, { recursive: true });
+    await fs.writeFile(path.join(pluginDir, 'marker.txt'), 'ok', 'utf8');
+
+    const patchRes = await patchShortcutsWithDebugFlag({
+      shortcutPaths: [lnkPath],
+      backupDir,
+    });
+    assert.equal(patchRes.patchedCount, 1);
+    assert.equal(parseLnkBuffer(await fs.readFile(lnkPath)).arguments, REMOTE_DEBUG_FLAG);
+
+    const dryReport = await uninstallAtelier({
+      configPath: cfgPath,
+      pluginDir,
+      lockFilePath: lockPath,
+      watchLogPath,
+      shortcutPaths: [lnkPath],
+      skipCdp: true,
+      dryRun: true,
+    });
+    assert.equal(dryReport.ok, true);
+    assert.equal(dryReport.dryRun, true);
+    assert.equal(dryReport.shortcuts.revertedCount, 1);
+    assert.equal(dryReport.configFile.wouldRemove, true);
+    assert.equal(dryReport.watchLog.wouldRemove, true);
+    assert.equal(dryReport.pluginDir.wouldRemove, true);
+
+    const report = await uninstallAtelier({
+      configPath: cfgPath,
+      pluginDir,
+      lockFilePath: lockPath,
+      watchLogPath,
+      shortcutPaths: [lnkPath],
+      skipCdp: true,
+      dryRun: false,
+    });
+    assert.equal(report.ok, true);
+    assert.equal(report.shortcuts.revertedCount, 1);
+    assert.equal(report.configFile.removed, true);
+    assert.equal(report.watchLog.removed, true);
+    assert.equal(report.pluginDir.removed, true);
+
+    assert.equal(Buffer.compare(await fs.readFile(lnkPath), origLnk), 0);
+    await assert.rejects(() => fs.stat(cfgPath), { code: 'ENOENT' });
+    await assert.rejects(() => fs.stat(watchLogPath), { code: 'ENOENT' });
+    await assert.rejects(() => fs.stat(pluginDir), { code: 'ENOENT' });
+
+    const secondRevert = await revertShortcutsDebugFlag({ shortcutPaths: [lnkPath] });
+    assert.equal(secondRevert.revertedCount, 0);
+  } finally {
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  }
+});
+
+/* -------------------------------------------------------------------------- */
+/* 6. workbench/server.mjs path containment & v2 API validation               */
+/* -------------------------------------------------------------------------- */
+
+test('workbench server v2: enforces 127.0.0.1 bind, blocks path traversal, and validates scene-driven /api/config', async () => {
+  const { startWorkbenchServer } = await import('../workbench/server.mjs');
+  const { server, port, url } = await startWorkbenchServer({ port: 0 });
+
+  try {
+    assert.ok(url.startsWith('http://127.0.0.1:'));
+    assert.ok(port > 0);
+
+    const idxRes = await fetch(`${url}/`);
+    assert.equal(idxRes.status, 200);
+    assert.ok((idxRes.headers.get('content-type') || '').includes('text/html'));
+
+    const trav1 = await fetch(`${url}/src/%2e%2e/package.json`);
+    assert.ok(trav1.status === 403 || trav1.status === 404);
+    const trav2 = await fetch(`${url}/package.json`);
+    assert.equal(trav2.status, 404);
+
+    // GET /api/config returns v2 defaults (scene-driven, no palette)
+    const cfgRes = await fetch(`${url}/api/config`);
+    assert.equal(cfgRes.status, 200);
+    const cfgJson = await cfgRes.json();
+    assert.equal(cfgJson.ok, true);
+    assert.equal(cfgJson.installed, true);
+    assert.equal(cfgJson.config.asciiScene, 'milkyway');
+    assert.equal(Object.hasOwn(cfgJson.config, 'palette'), false);
+
+    // POST /api/config clamps out-of-range values and strips deprecated palette / unknown keys
+    const postRes = await fetch(`${url}/api/config`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        asciiScene: 'underwater',
+        asciiOpacity: 5,
+        palette: 'plum',
+        bogusKey: 'nope',
+      }),
+    });
+    assert.equal(postRes.status, 200);
+    const postJson = await postRes.json();
+    assert.equal(postJson.config.asciiScene, 'underwater');
+    assert.equal(postJson.config.asciiOpacity, 1);
+    assert.equal(Object.hasOwn(postJson.config, 'palette'), false);
+    assert.equal(Object.hasOwn(postJson.config, 'bogusKey'), false);
+
+    // POST /api/demo-uninstall and /api/demo-restore toggle installed state in-memory
+    const unRes = await fetch(`${url}/api/demo-uninstall`, { method: 'POST' });
+    const unJson = await unRes.json();
+    assert.equal(unJson.installed, false);
+
+    const restRes = await fetch(`${url}/api/demo-restore`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ reset: true }),
+    });
+    const restJson = await restRes.json();
+    assert.equal(restJson.installed, true);
+    assert.equal(restJson.config.asciiScene, 'milkyway');
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+/* -------------------------------------------------------------------------- */
+/* 7. src/cli/setup.mjs local GUI setup server (loopback + CSRF + lifecycle)  */
+/* -------------------------------------------------------------------------- */
+
+test('setup GUI server: enforces 127.0.0.1 bind, CSRF token on POST, and full isolated install/uninstall lifecycle', async () => {
+  assert.deepEqual(parseSetupArgs(['--port=4210', '--no-open']), {
+    port: 4210,
+    openBrowser: false,
+    help: false,
+  });
+
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'ag-atelier-setup-test-'));
+  const lnkPath = path.join(tmpDir, 'Antigravity.lnk');
+  const origLnk = createMockLnkBuffer({ name: 'Antigravity', arguments: null });
+  await fs.writeFile(lnkPath, origLnk);
+
+  const { server, url, token } = await startSetupServer({
+    port: 0,
+    homeDir: tmpDir,
+    shortcutPaths: [lnkPath],
+    skipCdp: true,
+    openBrowser: false,
+  });
+
+  try {
+    assert.ok(url.startsWith('http://127.0.0.1:'));
+    assert.ok(token.length >= 32);
+
+    // GET / serves HTML containing embedded session token
+    const pageRes = await fetch(url);
+    assert.equal(pageRes.status, 200);
+    const html = await pageRes.text();
+    assert.ok(html.includes('Antigravity Atelier'));
+    assert.ok(html.includes(token));
+
+    // POST without CSRF token must be rejected with 403
+    const unauthRes = await fetch(`${url}api/install`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ patchShortcuts: true, startWatcher: false }),
+    });
+    assert.equal(unauthRes.status, 403);
+
+    // POST /api/install with valid token installs plugin + patches mock shortcut
+    const instRes = await fetch(`${url}api/install`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-atelier-setup-token': token,
+      },
+      body: JSON.stringify({ patchShortcuts: true, startWatcher: false }),
+    });
+    assert.equal(instRes.status, 200);
+    const instJson = await instRes.json();
+    assert.equal(instJson.ok, true);
+    assert.equal(instJson.status.pluginInstalled, true);
+    assert.equal(instJson.report.shortcuts.patchedCount, 1);
+
+    // POST /api/uninstall with valid token reverts shortcut & removes plugin losslessly
+    const unRes = await fetch(`${url}api/uninstall`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-atelier-setup-token': token,
+      },
+      body: '{}',
+    });
+    assert.equal(unRes.status, 200);
+    const unJson = await unRes.json();
+    assert.equal(unJson.ok, true);
+    assert.equal(unJson.status.pluginInstalled, false);
+    assert.equal(unJson.report.shortcuts.revertedCount, 1);
+    assert.equal(Buffer.compare(await fs.readFile(lnkPath), origLnk), 0);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('styles integrity: every var(--at-*) token referenced in stylesheets is defined in tokens.css', async () => {
+  const tokensCss = await fs.readFile(path.join(ROOT_DIR, 'src', 'styles', 'tokens.css'), 'utf8');
+  const defined = new Set([...tokensCss.matchAll(/(--at-[a-z0-9-]+)\s*:/g)].map((m) => m[1]));
+  const jsDrivenTokens = new Set(['--at-range-pct']);
+  const styleFiles = ['tokens.css', 'enhancer.css', 'motion.css'];
+  const missing = [];
+  for (const name of styleFiles) {
+    const css = await fs.readFile(path.join(ROOT_DIR, 'src', 'styles', name), 'utf8');
+    for (const m of css.matchAll(/var\((--at-[a-z0-9-]+)/g)) {
+      if (!defined.has(m[1]) && !jsDrivenTokens.has(m[1])) {
+        missing.push(`${name}:${m[1]}`);
+      }
+    }
+  }
+  assert.deepEqual(missing, []);
+});

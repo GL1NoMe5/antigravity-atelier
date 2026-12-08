@@ -1,0 +1,21 @@
+# Dependencies
+node_modules/
+
+# Logs and local runtime state
+*.log
+npm-debug.log*
+
+# OS artifacts
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Local env and temporary files
+.env
+.env.*
+tmp/
+coverage/
+
+# Editor state
+.vscode/
+.idea/

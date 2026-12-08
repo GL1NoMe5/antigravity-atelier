@@ -1,0 +1,1682 @@
+<!DOCTYPE html>
+<html lang="en" data-ag-atelier="1" data-ag-scene="milkyway" data-ag-effort-enabled="1">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Antigravity Atelier — Visual Workbench</title>
+  <script>
+    (function bootstrapWorkbenchAttrs() {
+      var params = new URLSearchParams(window.location.search);
+      var root = document.documentElement;
+      var scene = params.get('scene');
+      var rm = params.get('reducedMotion');
+
+      if (scene === 'off' || scene === 'underwater' || scene === 'beach' || scene === 'milkyway') {
+        root.setAttribute('data-ag-scene', scene);
+      }
+      if (rm === '1' || rm === 'true') {
+        root.setAttribute('data-ag-reduced-motion', '1');
+      }
+    })();
+  </script>
+  <link rel="stylesheet" href="../src/styles/tokens.css" />
+  <link rel="stylesheet" href="../src/styles/enhancer.css" />
+  <link rel="stylesheet" href="../src/styles/motion.css" />
+  <style>
+    /* Minimal viewport reset + Stock Antigravity baseline when Atelier is removed */
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+    }
+
+    [data-ag-atelier="1"] .at-wb-restore-btn,
+    [data-ag-atelier="1"] .at-stock-only {
+      display: none !important;
+    }
+
+    [data-ag-atelier="1"][data-ag-effort-enabled="1"] .at-stock-effort-group {
+      display: none;
+    }
+
+    [data-ag-atelier="1"] .at-effort-section ~ .at-stock-effort-group {
+      display: none;
+    }
+
+    .at-thought-meta {
+      font-family: var(--at-font-mono, ui-monospace, monospace);
+      font-size: 11px;
+      font-variant-numeric: tabular-nums;
+      color: var(--at-muted, #8b949e);
+    }
+
+    /* ---------- Stock Antigravity Baseline (Visible ONLY after 1-Click Uninstall) ---------- */
+    :root:not([data-ag-atelier="1"]) {
+      color-scheme: dark;
+      font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+
+    :root:not([data-ag-atelier="1"]) body {
+      background: #1e1e1e;
+      color: #d4d4d4;
+      font-size: 14px;
+      line-height: 1.5;
+    }
+
+    :root:not([data-ag-atelier="1"]) * {
+      box-sizing: border-box;
+    }
+
+    :root:not([data-ag-atelier="1"]) .agy-shell {
+      display: flex;
+      width: 100%;
+      height: 100vh;
+      overflow: hidden;
+      background: #1e1e1e;
+      color: #d4d4d4;
+    }
+
+    :root:not([data-ag-atelier="1"]) .at-ascii-layer,
+    :root:not([data-ag-atelier="1"]) .at-ascii-scrim {
+      display: none !important;
+    }
+
+    :root:not([data-ag-atelier="1"]) [data-testid="sidebar-split"] {
+      width: 248px;
+      flex: 0 0 248px;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      background: #181818;
+      border-right: 1px solid #2b2b2b;
+    }
+
+    :root:not([data-ag-atelier="1"]) .at-sidebar-header {
+      height: 48px;
+      padding: 0 10px 0 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid #2b2b2b;
+      font-size: 13.5px;
+      font-weight: 600;
+    }
+
+    :root:not([data-ag-atelier="1"]) .at-brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      color: #e5e5e5;
+    }
+
+    :root:not([data-ag-atelier="1"]) .at-new-chat-btn {
+      width: 26px;
+      height: 26px;
+      padding: 0;
+      border: 0;
+      border-radius: 4px;
+      background: transparent;
+      color: #cccccc;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+
+    :root:not([data-ag-atelier="1"]) .at-new-chat-btn:hover {
+      background: #2a2d2e;
+    }
+
+    :root:not([data-ag-atelier="1"]) .at-sidebar-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 10px 8px;
+    }
+
+    :root:not([data-ag-atelier="1"]) .at-nav-section-label {
+      font-size: 11px;
+      font-weight: 600;
+      color: #8b949e;
+      margin: 14px 10px 4px;
+    }
+
+    :root:not([data-ag-atelier="1"]) .at-nav-section-label:first-child {
+      margin-top: 2px;
+    }
+
+    :root:not([data-ag-atelier="1"]) .at-nav-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+    }
+
+    :root:not([data-ag-atelier="1"]) .at-nav-item {
+      width: 100%;
+      height: 30px;
+      padding: 0 8px 0 10px;
+      border: 0;
+      border-radius: 4px;
+      background: transparent;
+      color: #cccccc;
+      font: inherit;
+      font-size: 12.5px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      cursor: pointer;
+      text-align: left;
+    }
+
+    :root:not([data-ag-atelier="1"]) .at-nav-item.is-active {
+      background: #2a2d2e;
+      color: #ffffff;
+    }
+
+    :root:not([data-ag-atelier="1"]) .at-nav-label {
+      flex: 1;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    :root:not([data-ag-atelier="1"]) .at-nav-time,
+    :root:not([data-ag-atelier="1"]) .at-nav-count,
+    :root:not([data-ag-atelier="1"]) .at-shortcut-hint {
+      font-family: Consolas, monospace;
+      font-size: 11px;
+      color: #8b949e;
+    }
+
+    :root:not([data-ag-atelier="1"]) .at-sidebar-footer {
+      height: 36px;
+      padding: 0 14px;
+      border-top: 1px solid #2b2b2b;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11.5px;
+      color: #8b949e;
+    }
+
+    :root:not([data-ag-atelier="1"]) .at-status-indicator {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    :root:not([data-ag-atelier="1"]) .at-status-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #4ade80;
+    }
+
+    :root:not([data-ag-atelier="1"]) [data-testid="main-content-body"] {
+      flex: 1;
+      min-width: 0;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      background: #1e1e1e;
+    }
+
+    :root:not([data-ag-atelier="1"]) .at-topbar {
+      height: 48px;
+      padding: 0 16px;
+      border-bottom: 1px solid #2b2b2b;
+      background: #252526;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    :root:not([data-ag-atelier="1"]) .at-topbar-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+    }
+
+    :root:not([data-ag-atelier="1"]) .at-topbar-meta {
+      font-family: Consolas, monospace;
+      font-size: 11.5px;
+      color: #8b949e;
+    }
+
+    :root:not([data-ag-atelier="1"]) .at-stock-badge {
+      padding: 3px 8px;
+      border-radius: 4px;
+      background: #2d2d30;
+      border: 1px solid #3c3c3c;
+      color: #cccccc;
+      font-size: 12px;
+    }
+
+    :root:not([data-ag-atelier="1"]) [data-testid="conversation-view"] {
+      flex: 1;
+      overflow-y: auto;
+      padding: 20px 28px;
+    }
+
+    :root:not([data-ag-atelier="1"]) .at-stream-inner {
+      max-width: 760px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    :root:not([data-ag-atelier="1"]) [data-testid="overview-panel-host"] {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 7px 12px;
+      border-radius: 6px;
+      background: #252526;
+      border: 1px solid #333333;
+      font-size: 12px;
+      color: #9cdcfe;
+    }
+
+    :root:not([data-ag-atelier="1"]) .at-msg-user {
+      align-self: flex-end;
+      max-width: 82%;
+      padding: 12px 16px;
+      border-radius: 8px;
+      background: #264f78;
+      color: #ffffff;
+    }
+
+    :root:not([data-ag-atelier="1"]) .at-msg-assistant {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    :root:not([data-ag-atelier="1"]) .at-msg-assistant p {
+      margin: 0;
+    }
+
+    :root:not([data-ag-atelier="1"]) .at-msg-meta {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      color: #8b949e;
+    }
+
+    :root:not([data-ag-atelier="1"]) .at-thought-card {
+      background: #252526;
+      border: 1px solid #333333;
+      border-radius: 6px;
+      padding: 8px 12px;
+      font-size: 12.5px;
+    }
+
+    :root:not([data-ag-atelier="1"]) .at-thought-card summary {
+      display: flex;
+      justify-content: space-between;
+      cursor: pointer;
+    }
+
+    :root:not([data-ag-atelier="1"]) .at-code-card {
+      background: #141414;
+      border: 1px solid #333333;
+      border-radius: 6px;
+      overflow: hidden;
+    }
+
+    :root:not([data-ag-atelier="1"]) .at-code-header {
+      padding: 7px 12px;
+      background: #252526;
+      border-bottom: 1px solid #333333;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 12px;
+    }
+
+    :root:not([data-ag-atelier="1"]) .at-code-filename {
+      font-family: Consolas, monospace;
+      margin-right: auto;
+    }
+
+    :root:not([data-ag-atelier="1"]) .at-diff-strip {
+      display: inline-flex;
+      gap: 8px;
+      font-family: Consolas, monospace;
+    }
+
+    :root:not([data-ag-atelier="1"]) .at-diff-add { color: #89d185; }
+    :root:not([data-ag-atelier="1"]) .at-diff-del { color: #f48771; }
+
+    :root:not([data-ag-atelier="1"]) .at-code-body {
+      margin: 0;
+      padding: 12px 14px;
+      overflow-x: auto;
+      font-family: Consolas, monospace;
+      font-size: 12.5px;
+      color: #d4d4d4;
+    }
+
+    :root:not([data-ag-atelier="1"]) .at-tok-kw { color: #569cd6; }
+    :root:not([data-ag-atelier="1"]) .at-tok-fn { color: #dcdcaa; }
+    :root:not([data-ag-atelier="1"]) .at-tok-str { color: #ce9178; }
+    :root:not([data-ag-atelier="1"]) .at-tok-type { color: #4ec9b0; }
+    :root:not([data-ag-atelier="1"]) .at-tok-num { color: #b5cea8; }
+    :root:not([data-ag-atelier="1"]) .at-tok-com { color: #6a9955; }
+
+    :root:not([data-ag-atelier="1"]) .at-composer-wrap {
+      width: 100%;
+      max-width: 824px;
+      margin: 0 auto;
+      padding: 8px 32px 20px;
+    }
+
+    :root:not([data-ag-atelier="1"]) [data-testid="agent-input-box"] {
+      position: relative;
+      background: #252526;
+      border: 1px solid #3c3c3c;
+      border-radius: 6px;
+      padding: 10px 12px 8px;
+    }
+
+    :root:not([data-ag-atelier="1"]) .at-composer-textarea {
+      width: 100%;
+      border: 0;
+      resize: none;
+      background: transparent;
+      color: #ffffff;
+      font: inherit;
+      outline: none;
+    }
+
+    :root:not([data-ag-atelier="1"]) [data-testid="composer-footer"] {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-top: 6px;
+    }
+
+    :root:not([data-ag-atelier="1"]) .at-composer-actions-left,
+    :root:not([data-ag-atelier="1"]) .at-composer-actions-right {
+      position: relative;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    :root:not([data-ag-atelier="1"]) [data-testid="model-selector-trigger"] {
+      height: 28px;
+      padding: 0 8px;
+      border-radius: 4px;
+      background: #2d2d30;
+      border: 1px solid #3c3c3c;
+      color: #ffffff;
+      font: inherit;
+      font-size: 12.5px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+    }
+
+    :root:not([data-ag-atelier="1"]) .at-model-effort-text {
+      color: #9da5b4;
+      font-size: 11.5px;
+    }
+
+    :root:not([data-ag-atelier="1"]) .at-send-btn {
+      width: 28px;
+      height: 28px;
+      padding: 0;
+      border-radius: 4px;
+      border: 0;
+      background: #0078d4;
+      color: #ffffff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+
+    :root:not([data-ag-atelier="1"]) [data-testid="model-selector-panel"] {
+      display: none;
+      position: absolute;
+      bottom: calc(100% + 8px);
+      left: 0;
+      width: 316px;
+      padding: 6px;
+      background: #252526;
+      border: 1px solid #454545;
+      border-radius: 6px;
+      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.5);
+      z-index: 40;
+    }
+
+    :root:not([data-ag-atelier="1"]) [data-testid="model-selector-panel"].is-open {
+      display: block;
+    }
+
+    :root:not([data-ag-atelier="1"]) .at-model-panel-head {
+      padding: 4px 8px 6px;
+      display: flex;
+      justify-content: space-between;
+      font-size: 11.5px;
+      color: #8b949e;
+    }
+
+    :root:not([data-ag-atelier="1"]) .at-model-row {
+      width: 100%;
+      height: 32px;
+      padding: 0 8px;
+      border: 0;
+      border-radius: 4px;
+      background: transparent;
+      color: #d4d4d4;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      text-align: left;
+      cursor: pointer;
+    }
+
+    :root:not([data-ag-atelier="1"]) .at-model-row.is-selected {
+      background: #094771;
+      color: #ffffff;
+    }
+
+    :root:not([data-ag-atelier="1"]) .at-model-name { font-size: 13px; }
+    :root:not([data-ag-atelier="1"]) .at-model-tag { font-family: Consolas, monospace; font-size: 11px; color: #9da5b4; }
+
+    .at-stock-effort-group {
+      padding: 8px 10px 10px;
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .at-stock-effort-label {
+      font-size: 11px;
+      color: #9da5b4;
+    }
+
+    .at-stock-effort-buttons {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 4px;
+    }
+
+    .at-stock-effort-btn {
+      height: 24px;
+      border-radius: 4px;
+      border: 1px solid #3c3c3c;
+      background: #1e1e1e;
+      color: #cccccc;
+      font-size: 11px;
+      cursor: pointer;
+    }
+
+    .at-stock-effort-btn[aria-pressed="true"] {
+      background: #0078d4;
+      border-color: #0078d4;
+      color: #ffffff;
+    }
+
+    :root:not([data-ag-atelier="1"]) .at-wb-restore-btn {
+      position: fixed;
+      top: 8px;
+      right: 150px;
+      z-index: 100;
+      height: 32px;
+      padding: 0 12px;
+      border-radius: 6px;
+      border: 1px solid rgba(157, 140, 242, 0.55);
+      background: #151722;
+      color: #EEF0F8;
+      font-family: "Segoe UI", sans-serif;
+      font-size: 12px;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+    }
+
+    :root:not([data-ag-atelier="1"]) .at-wb-restore-btn:hover {
+      background: #1E2130;
+      border-color: #9D8CF2;
+    }
+
+    .at-icon {
+      width: 16px;
+      height: 16px;
+      flex-shrink: 0;
+    }
+  </style>
+</head>
+<body>
+  <div class="agy-shell" id="at-shell">
+    <!-- Living Interactive ASCII Backdrop mounted via createAsciiBackground -->
+    <div class="at-ascii-layer" id="at-ascii-layer" aria-hidden="true"></div>
+    <div class="at-ascii-scrim" aria-hidden="true"></div>
+
+    <!-- Left Navigation Sidebar (Agent Mode) -->
+    <aside data-testid="sidebar-split" aria-label="Workspace navigation">
+      <div class="at-sidebar-header">
+        <div class="at-brand">
+          <span id="at-brand-logo-slot" aria-hidden="true"></span>
+          <span>Antigravity</span>
+        </div>
+        <button
+          type="button"
+          class="at-icon-btn at-new-chat-btn"
+          data-testid="new-chat-button"
+          id="at-new-thread-btn"
+          title="New conversation"
+          aria-label="New conversation"
+        ></button>
+      </div>
+
+      <div class="at-sidebar-body">
+        <div class="at-nav-section-label">Conversations</div>
+        <ul class="at-nav-list" data-testid="conversation-list" id="at-thread-list"></ul>
+
+        <div class="at-nav-section-label">Projects</div>
+        <ul class="at-nav-list" id="at-project-list"></ul>
+      </div>
+
+      <div class="at-sidebar-footer">
+        <span class="at-status-indicator">
+          <span class="at-status-dot" aria-hidden="true"></span>
+          <span>Local</span>
+        </span>
+      </div>
+    </aside>
+
+    <!-- Main Workspace Column -->
+    <main data-testid="main-content-body" id="at-main-pane" class="at-main-pane">
+      <header class="at-topbar">
+        <div class="at-topbar-left" id="at-topbar-left">
+          <span class="at-topbar-title" id="at-topbar-title">One-click revert</span>
+          <span class="at-topbar-meta" id="at-topbar-meta">uninstall.ts</span>
+        </div>
+
+        <div class="at-topbar-right">
+          <span class="at-stock-only at-stock-badge">Stock Antigravity</span>
+          <div id="at-settings-mount"></div>
+        </div>
+      </header>
+
+      <!-- Scrollable Conversation Stream -->
+      <section data-testid="conversation-view" id="at-conversation-view" aria-label="Conversation stream">
+        <div class="at-stream-inner" id="at-stream-inner">
+          <!-- Workspace Overview Strip -->
+          <div data-testid="overview-panel-host">
+            <span id="at-overview-summary">Workspace · 4 files verified · +18 -4 lines</span>
+            <span class="at-thought-meta" id="at-overview-model">Gemini 4 Neon · High</span>
+          </div>
+
+          <!-- Dynamic conversation stream rendered cleanly by mock controller -->
+          <div id="at-agent-stream-slot"></div>
+        </div>
+      </section>
+
+      <!-- Prompt Composer + Anchored Model Selector -->
+      <div class="at-composer-wrap">
+        <div data-testid="agent-input-box">
+          <textarea
+            class="at-composer-textarea"
+            id="at-composer-input"
+            rows="2"
+            placeholder="Ask anything or assign a task..."
+            aria-label="Prompt input"
+          ></textarea>
+
+          <div data-testid="composer-footer">
+            <div class="at-composer-actions-left">
+              <!-- Editorial Model Selector Popover anchored above trigger -->
+              <div
+                data-testid="model-selector-panel"
+                id="at-model-panel"
+                class="at-model-popover"
+                role="dialog"
+                aria-label="Model and reasoning effort selector"
+                aria-hidden="true"
+                data-open="false"
+              >
+                <div class="at-model-panel-head">
+                  <span>Model</span>
+                </div>
+
+                <div class="at-model-list" role="listbox" aria-label="Available models">
+                  <button type="button" class="at-model-row is-selected" data-testid="model-selector-option" role="option" aria-selected="true" data-model="Gemini 4 Neon">
+                    <span class="at-model-name">Gemini 4 Neon</span>
+                    <span class="at-model-check" aria-hidden="true"></span>
+                  </button>
+
+                  <button type="button" class="at-model-row" data-testid="model-selector-option" role="option" aria-selected="false" data-model="Gemini 4 Carbon">
+                    <span class="at-model-name">Gemini 4 Carbon</span>
+                    <span class="at-model-check" aria-hidden="true"></span>
+                  </button>
+
+                  <button type="button" class="at-model-row" data-testid="model-selector-option" role="option" aria-selected="false" data-model="Gemini 4 Hydrogen">
+                    <span class="at-model-name">Gemini 4 Hydrogen</span>
+                    <span class="at-model-check" aria-hidden="true"></span>
+                  </button>
+
+                  <button type="button" class="at-model-row" data-testid="model-selector-option" role="option" aria-selected="false" data-model="Claude Sonnet 5.5">
+                    <span class="at-model-name">Claude Sonnet 5.5</span>
+                    <span class="at-model-check" aria-hidden="true"></span>
+                  </button>
+
+                  <button type="button" class="at-model-row" data-testid="model-selector-option" role="option" aria-selected="false" data-model="Claude Opus 5.5">
+                    <span class="at-model-name">Claude Opus 5.5</span>
+                    <span class="at-model-check" aria-hidden="true"></span>
+                  </button>
+                </div>
+
+                <!-- Precision Glass Elemental Effort Slider mounts here -->
+                <div id="at-effort-slider-mount"></div>
+
+                <!-- Native Stock Effort Hooks (real buttons driven by the Effort Slider) -->
+                <div class="at-stock-effort-group" id="at-stock-effort-group" data-testid="model-selector-effort-group">
+                  <span class="at-stock-effort-label">Reasoning effort</span>
+                  <div class="at-stock-effort-buttons">
+                    <button type="button" class="at-stock-effort-btn" data-testid="model-selector-effort-option" data-effort="low" aria-pressed="false">Low</button>
+                    <button type="button" class="at-stock-effort-btn" data-testid="model-selector-effort-option" data-effort="medium" aria-pressed="false">Medium</button>
+                    <button type="button" class="at-stock-effort-btn" data-testid="model-selector-effort-option" data-effort="high" aria-pressed="true">High</button>
+                    <button type="button" class="at-stock-effort-btn" data-testid="model-selector-effort-option" data-effort="xhigh" aria-pressed="false">Extra High</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Plain Borderless Text Model Trigger -->
+              <button
+                type="button"
+                data-testid="model-selector-trigger"
+                id="at-model-trigger"
+                aria-haspopup="dialog"
+                aria-expanded="false"
+                aria-controls="at-model-panel"
+              >
+                <span id="at-trigger-model-name">Gemini 4 Neon</span>
+                <span class="at-model-effort-sep" aria-hidden="true">·</span>
+                <span class="at-model-effort-text" id="at-trigger-effort-pill" data-effort="high">High</span>
+                <span id="at-trigger-chevron-slot" aria-hidden="true"></span>
+              </button>
+            </div>
+
+            <div class="at-composer-actions-right">
+              <button type="button" class="at-send-btn" id="at-send-btn" aria-label="Send message" title="Send"></button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Floating Demo Restore Button (visible ONLY when reverted to Stock UI in Workbench) -->
+  <button type="button" class="at-wb-restore-btn" id="at-wb-restore-btn">
+    <span id="at-restore-icon-slot" aria-hidden="true"></span>
+    <span>Restore Atelier</span>
+  </button>
+
+  <script type="module">
+    import { DEFAULT_CONFIG, mergeConfig, sanitizeConfig } from '../src/config/schema.mjs';
+    import { inspectNativeEffortOptions, activateNativeEffortOption } from '../src/compat/selectors.mjs';
+    import { createAsciiBackground } from '../src/effects/ascii-canvas.mjs';
+    import { createEffortSlider } from '../src/effects/effort-slider.mjs';
+    import { createIcon, createLogoMark } from '../src/ui/icons.mjs';
+    import { createSettingsPopover } from '../src/ui/settings-popover.mjs';
+
+    const EFFORT_META = {
+      low: { label: 'Low', element: 'Frost' },
+      medium: { label: 'Medium', element: 'Liquid' },
+      high: { label: 'High', element: 'Vapor' },
+      xhigh: { label: 'Extra High', element: 'Cosmos' }
+    };
+
+    // Real model effort capabilities (xhigh only on Neon & Hydrogen)
+    const MODEL_EFFORT_CAPABILITIES = Object.freeze({
+      'Gemini 4 Neon': Object.freeze(['low', 'medium', 'high', 'xhigh']),
+      'Gemini 4 Carbon': Object.freeze(['low', 'medium', 'high']),
+      'Gemini 4 Hydrogen': Object.freeze(['low', 'medium', 'high', 'xhigh']),
+      'Claude Sonnet 5.5': Object.freeze(['low', 'medium', 'high']),
+      'Claude Opus 5.5': Object.freeze(['low', 'medium', 'high'])
+    });
+
+    const MODEL_ALIAS_MAP = Object.freeze({
+      neon: 'Gemini 4 Neon',
+      carbon: 'Gemini 4 Carbon',
+      hydrogen: 'Gemini 4 Hydrogen',
+      sonnet: 'Claude Sonnet 5.5',
+      opus: 'Claude Opus 5.5'
+    });
+
+    const INITIAL_AGENT_CONVERSATIONS = [
+      {
+        id: 'agent-uninstall',
+        title: 'One-click revert',
+        time: '2m',
+        meta: 'uninstall.ts',
+        icon: 'agent',
+        overview: 'Workspace · 4 files verified · +18 -4 lines',
+        userPrompt: 'Make Atelier revert in one click without restarting the window: clear the root CSS attribute, stop the observer, and restore the stock interface.',
+        thoughtTitle: 'Thought process · 3 steps',
+        thoughtTime: '1.2s',
+        thoughtBody: 'All styles are scoped strictly under [data-ag-atelier="1"], and effect controllers track every listener and animation frame. Calling destroy() and stripping root attributes restores the stock renderer cleanly.',
+        assistantLead: 'The teardown module removes the injected layer in place: it stops the canvas engines, detaches model-panel hooks, and clears saved configuration without touching application binaries.',
+        codeFile: 'src/runtime/uninstall.ts',
+        codeDiffAdd: '+18',
+        codeDiffDel: '-4',
+        codeLang: 'TypeScript',
+        codeLines: [
+          [{ t: 'kw', v: 'export interface ' }, { t: 'type', v: 'AtelierHandle' }, { t: '', v: ' {' }],
+          [{ t: '', v: '  ' }, { t: 'fn', v: 'destroy' }, { t: '', v: ': () => ' }, { t: 'type', v: 'void' }, { t: '', v: ';' }],
+          [{ t: '', v: '}' }],
+          [{ t: '', v: '' }],
+          [{ t: 'kw', v: 'export function ' }, { t: 'fn', v: 'revertToStockUi' }, { t: '', v: '(doc: ' }, { t: 'type', v: 'Document' }, { t: '', v: ', handle?: ' }, { t: 'type', v: 'AtelierHandle' }, { t: '', v: '): ' }, { t: 'type', v: 'number' }, { t: '', v: ' {' }],
+          [{ t: '', v: '  handle?.' }, { t: 'fn', v: 'destroy' }, { t: '', v: '();' }],
+          [{ t: 'kw', v: '  const ' }, { t: '', v: 'attrs = [' }, { t: 'str', v: "'data-ag-atelier'" }, { t: '', v: ', ' }, { t: 'str', v: "'data-ag-scene'" }, { t: '', v: ', ' }, { t: 'str', v: "'data-ag-effort-enabled'" }, { t: '', v: '];' }],
+          [{ t: 'kw', v: '  let ' }, { t: '', v: 'removed = ' }, { t: 'num', v: '0' }, { t: '', v: ';' }],
+          [{ t: 'kw', v: '  for ' }, { t: '', v: '(' }, { t: 'kw', v: 'const ' }, { t: '', v: 'attr ' }, { t: 'kw', v: 'of ' }, { t: '', v: 'attrs) {' }],
+          [{ t: 'kw', v: '    if ' }, { t: '', v: '(doc.documentElement.hasAttribute(attr)) {' }],
+          [{ t: '', v: '      doc.documentElement.removeAttribute(attr);' }],
+          [{ t: '', v: '      removed += ' }, { t: 'num', v: '1' }, { t: '', v: ';' }],
+          [{ t: '', v: '    }' }],
+          [{ t: '', v: '  }' }],
+          [{ t: 'com', v: '  // Stock CSS takes over immediately without restarting the window' }],
+          [{ t: 'kw', v: '  return ' }, { t: '', v: 'removed;' }],
+          [{ t: '', v: '}' }]
+        ],
+        extraMessages: []
+      },
+      {
+        id: 'agent-webgl',
+        title: 'WebGL2 shader compilation',
+        time: '18m',
+        meta: 'ascii-canvas.mjs',
+        icon: 'code',
+        overview: 'WebGL2 · KHR_parallel_shader_compile · <20 ms scene switch',
+        userPrompt: 'Eliminate the hitch when switching scenes in Windows Chromium and keep the camera anchored without pointer parallax.',
+        thoughtTitle: 'Thought process · 2 steps',
+        thoughtTime: '0.9s',
+        thoughtBody: 'ANGLE/FXC was unrolling static raymarch loops during first compilation. Guarding the loop bound with a zero uniform and pre-warming off-screen with a 1x1 draw eliminates the stall.',
+        assistantLead: 'All three 3D scenes compile asynchronously in the background without blocking the UI thread. The camera stays anchored while preserving calm ambient motion.',
+        codeFile: 'src/effects/ascii-canvas.mjs',
+        codeDiffAdd: '+42',
+        codeDiffDel: '-68',
+        codeLang: 'JavaScript',
+        codeLines: [
+          [{ t: 'kw', v: 'const ' }, { t: '', v: 'parallelExt = gl.' }, { t: 'fn', v: 'getExtension' }, { t: '', v: '(' }, { t: 'str', v: "'KHR_parallel_shader_compile'" }, { t: '', v: ');' }],
+          [{ t: 'com', v: '// Pre-warm off-screen so scene switches finish in a single frame' }],
+          [{ t: 'kw', v: 'function ' }, { t: 'fn', v: 'pollProgramReady' }, { t: '', v: '(entry) {' }],
+          [{ t: 'kw', v: '  if ' }, { t: '', v: '(parallelExt && !gl.' }, { t: 'fn', v: 'getProgramParameter' }, { t: '', v: '(entry.prog, parallelExt.COMPLETION_STATUS_KHR)) ' }, { t: 'kw', v: 'return false' }, { t: '', v: ';' }],
+          [{ t: 'kw', v: '  return ' }, { t: 'fn', v: 'finalizeProgramSync' }, { t: '', v: '(gl, entry);' }],
+          [{ t: '', v: '}' }]
+        ],
+        extraMessages: []
+      },
+      {
+        id: 'agent-effort',
+        title: 'Native effort slider binding',
+        time: '1h',
+        meta: 'selectors.mjs',
+        icon: 'code',
+        overview: 'Native DOM · direct effort control dispatch · 0%–100% travel',
+        userPrompt: 'Verify that the slider switches the active model’s native reasoning effort directly and hides Extra High on models that do not expose it.',
+        thoughtTitle: 'Thought process · 2 steps',
+        thoughtTime: '0.8s',
+        thoughtBody: 'The inspector reads only enabled native effort controls inside the model panel, omits Extra High when unsupported, and dispatches pointer and click events directly to the underlying host button.',
+        assistantLead: 'The slider adapts its stop count to the active model (3 or 4 levels) and travels cleanly from 0% to 100% of the track at maximum effort.',
+        codeFile: 'src/compat/selectors.mjs',
+        codeDiffAdd: '+64',
+        codeDiffDel: '-12',
+        codeLang: 'JavaScript',
+        codeLines: [
+          [{ t: 'kw', v: 'export function ' }, { t: 'fn', v: 'inspectNativeEffortOptions' }, { t: '', v: '(panelEl) {' }],
+          [{ t: 'com', v: '  // Strictly mirrors enabled native effort buttons (3 stops for Carbon/Sonnet/Opus, 4 for Neon/Hydrogen)' }],
+          [{ t: 'kw', v: '  if ' }, { t: '', v: '(isEffortOptionDisabled(btn)) ' }, { t: 'kw', v: 'continue' }, { t: '', v: ';' }],
+          [{ t: '', v: '}' }]
+        ],
+        extraMessages: []
+      },
+      {
+        id: 'agent-connectors',
+        title: 'CDP watcher stability',
+        time: 'yesterday',
+        meta: 'injector.mjs',
+        icon: 'thread',
+        overview: 'Loopback 127.0.0.1 · coalesced config writes · Zero-RPC',
+        userPrompt: 'Prevent disk write storms while dragging settings sliders and keep editor shortcuts completely untouched.',
+        thoughtTitle: 'Thought process · 2 steps',
+        thoughtTime: '0.7s',
+        thoughtBody: 'A 120 ms debounce window coalesces rapid slider patches into a single atomic write, while the visual layer leaves Monaco editor and integrated terminal keybindings untouched.',
+        assistantLead: 'The connector persists configuration atomically with minimal disk activity while preserving every native Antigravity workflow and plugin.',
+        codeFile: 'src/runtime/injector.mjs',
+        codeDiffAdd: '+28',
+        codeDiffDel: '-6',
+        codeLang: 'JavaScript',
+        codeLines: [
+          [{ t: 'com', v: '// Coalesce rapid range drags into one atomic config write' }],
+          [{ t: '', v: 'configFlushTimer = ' }, { t: 'fn', v: 'setTimeout' }, { t: '', v: '(() => ' }, { t: 'fn', v: 'flushPendingConfigUpdate' }, { t: '', v: '(), ' }, { t: 'num', v: '120' }, { t: '', v: ');' }]
+        ],
+        extraMessages: []
+      }
+    ];
+
+    const MOCK_PROJECTS = [
+      { id: 'proj-atelier', label: 'antigravity-atelier', tag: 'main' },
+      { id: 'proj-workbench', label: 'visual-workbench', tag: 'v0.4' }
+    ];
+
+    const rootEl = document.documentElement;
+    const asciiLayerEl = document.getElementById('at-ascii-layer');
+    const brandLogoSlotEl = document.getElementById('at-brand-logo-slot');
+    const newThreadBtnEl = document.getElementById('at-new-thread-btn');
+    const threadListEl = document.getElementById('at-thread-list');
+    const projectListEl = document.getElementById('at-project-list');
+    const topbarTitleEl = document.getElementById('at-topbar-title');
+    const topbarMetaEl = document.getElementById('at-topbar-meta');
+    const settingsMountEl = document.getElementById('at-settings-mount');
+    const conversationViewEl = document.getElementById('at-conversation-view');
+    const overviewSummaryEl = document.getElementById('at-overview-summary');
+    const overviewModelEl = document.getElementById('at-overview-model');
+    const agentStreamSlotEl = document.getElementById('at-agent-stream-slot');
+    const modelPanelEl = document.getElementById('at-model-panel');
+    const modelTriggerEl = document.getElementById('at-model-trigger');
+    const effortMountEl = document.getElementById('at-effort-slider-mount');
+    const triggerModelNameEl = document.getElementById('at-trigger-model-name');
+    const triggerEffortPillEl = document.getElementById('at-trigger-effort-pill');
+    const triggerChevronSlotEl = document.getElementById('at-trigger-chevron-slot');
+    const composerInputEl = document.getElementById('at-composer-input');
+    const sendBtnEl = document.getElementById('at-send-btn');
+    const restoreBtnEl = document.getElementById('at-wb-restore-btn');
+    const restoreIconSlotEl = document.getElementById('at-restore-icon-slot');
+
+    const modelOptionEls = Array.from(document.querySelectorAll('[data-testid="model-selector-option"]'));
+    const stockEffortBtnEls = Array.from(document.querySelectorAll('[data-testid="model-selector-effort-option"]'));
+
+    // Hydrate static icon slots strictly from src/ui/icons.mjs
+    brandLogoSlotEl.appendChild(createLogoMark({ size: 20 }));
+    newThreadBtnEl.appendChild(createIcon('plus', { size: 15 }));
+    triggerChevronSlotEl.appendChild(createIcon('chevron-down', { size: 14 }));
+    sendBtnEl.appendChild(createIcon('send', { size: 16 }));
+    restoreIconSlotEl.appendChild(createIcon('revert', { size: 15 }));
+    for (const row of modelOptionEls) {
+      const checkSlot = row.querySelector('.at-model-check');
+      if (checkSlot) {
+        checkSlot.appendChild(createIcon('check', { size: 14 }));
+      }
+    }
+
+    const agentConversations = INITIAL_AGENT_CONVERSATIONS.map((item) => ({
+      ...item,
+      codeLines: item.codeLines.map((line) => line.map((seg) => ({ ...seg }))),
+      extraMessages: []
+    }));
+
+    const state = {
+      installed: true,
+      bootedWithQueryOverride: false,
+      config: sanitizeConfig(DEFAULT_CONFIG),
+      selectedModel: 'Gemini 4 Neon',
+      activeAgentId: agentConversations[0].id,
+      agentDraftCounter: 0,
+      menuOpen: false
+    };
+
+    let asciiEngine = null;
+    let effortSlider = null;
+    let settingsPopover = null;
+    let persistQueue = Promise.resolve();
+
+    function getSupportedEffortLevels(modelName = state.selectedModel) {
+      return [...(MODEL_EFFORT_CAPABILITIES[modelName] || ['low', 'medium', 'high'])];
+    }
+
+    function clampEffortForContext(level, modelName = state.selectedModel) {
+      const allowed = getSupportedEffortLevels(modelName);
+      if (allowed.includes(level)) return level;
+      return allowed[allowed.length - 1] || 'high';
+    }
+
+    function getActiveAgentConversation() {
+      return agentConversations.find((c) => c.id === state.activeAgentId) || agentConversations[0];
+    }
+
+    function syncStockEffortButtons() {
+      const allowed = getSupportedEffortLevels(state.selectedModel);
+      const clampedLevel = clampEffortForContext(state.config.effortLevel);
+      if (clampedLevel !== state.config.effortLevel) {
+        state.config = mergeConfig(state.config, { effortLevel: clampedLevel });
+      }
+      for (const btn of stockEffortBtnEls) {
+        const lvl = btn.dataset.effort;
+        const supported = allowed.includes(lvl);
+        btn.hidden = !supported;
+        btn.disabled = !supported;
+        btn.setAttribute('aria-pressed', supported && lvl === clampedLevel ? 'true' : 'false');
+      }
+      const btnContainer = document.querySelector('.at-stock-effort-buttons');
+      if (btnContainer) {
+        btnContainer.style.gridTemplateColumns = `repeat(${Math.max(1, allowed.length)}, 1fr)`;
+      }
+      return { allowed, level: clampedLevel };
+    }
+
+    function renderSidebarThreads() {
+      threadListEl.textContent = '';
+      for (const conv of agentConversations) {
+        const li = document.createElement('li');
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        const active = conv.id === state.activeAgentId;
+        btn.className = active ? 'at-nav-item is-active' : 'at-nav-item';
+        btn.setAttribute('data-testid', 'conversation-item');
+        btn.setAttribute('data-conversation-id', conv.id);
+        if (active) {
+          btn.setAttribute('aria-current', 'page');
+        }
+
+        btn.appendChild(createIcon(conv.icon || 'thread', { size: 15 }));
+
+        const titleSpan = document.createElement('span');
+        titleSpan.className = 'at-nav-label';
+        titleSpan.setAttribute('data-testid', 'conversation-title');
+        titleSpan.textContent = conv.title;
+
+        const timeSpan = document.createElement('span');
+        timeSpan.className = 'at-nav-time';
+        timeSpan.setAttribute('data-testid', 'conversation-time');
+        timeSpan.textContent = conv.time;
+
+        btn.appendChild(titleSpan);
+        btn.appendChild(timeSpan);
+        btn.addEventListener('click', () => {
+          activateAgentConversation(conv.id);
+        });
+        li.appendChild(btn);
+        threadListEl.appendChild(li);
+      }
+    }
+
+    function renderProjects() {
+      projectListEl.textContent = '';
+      for (const proj of MOCK_PROJECTS) {
+        const li = document.createElement('li');
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'at-nav-item';
+        btn.setAttribute('data-nav-kind', 'project');
+        btn.appendChild(createIcon('folder', { size: 15 }));
+
+        const label = document.createElement('span');
+        label.className = 'at-nav-label';
+        label.textContent = proj.label;
+
+        const count = document.createElement('span');
+        count.className = 'at-nav-count';
+        count.textContent = proj.tag;
+
+        btn.appendChild(label);
+        btn.appendChild(count);
+        btn.addEventListener('click', () => {
+          topbarTitleEl.textContent = proj.label;
+          topbarMetaEl.textContent = proj.tag;
+        });
+        li.appendChild(btn);
+        projectListEl.appendChild(li);
+      }
+    }
+
+    function buildCodeCard(conv) {
+      const card = document.createElement('div');
+      card.className = 'at-code-card';
+
+      const header = document.createElement('div');
+      header.className = 'at-code-header';
+
+      const filename = document.createElement('span');
+      filename.className = 'at-code-filename';
+      filename.textContent = conv.codeFile;
+
+      const diffStrip = document.createElement('span');
+      diffStrip.className = 'at-diff-strip';
+      const addSpan = document.createElement('span');
+      addSpan.className = 'at-diff-add';
+      addSpan.textContent = conv.codeDiffAdd;
+      const delSpan = document.createElement('span');
+      delSpan.className = 'at-diff-del';
+      delSpan.textContent = conv.codeDiffDel;
+      diffStrip.appendChild(addSpan);
+      diffStrip.appendChild(delSpan);
+
+      const lang = document.createElement('span');
+      lang.className = 'at-code-lang';
+      lang.textContent = conv.codeLang;
+
+      const plainCode = conv.codeLines
+        .map((line) => line.map((seg) => seg.v).join(''))
+        .join('\n');
+
+      const copyBtn = document.createElement('button');
+      copyBtn.type = 'button';
+      copyBtn.className = 'at-code-copy-btn';
+      copyBtn.setAttribute('aria-label', 'Copy code');
+      const copyLabel = document.createElement('span');
+      copyLabel.className = 'at-code-copy-label';
+      copyLabel.textContent = 'Copy';
+      copyBtn.appendChild(createIcon('copy', { size: 13 }));
+      copyBtn.appendChild(copyLabel);
+
+      let copyResetTimer = 0;
+      copyBtn.addEventListener('click', () => {
+        try {
+          if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+            navigator.clipboard.writeText(plainCode).catch(() => {});
+          }
+        } catch {}
+        copyBtn.classList.add('is-copied');
+        copyBtn.setAttribute('aria-label', 'Code copied');
+        copyBtn.replaceChildren(createIcon('check', { size: 13 }), copyLabel);
+        copyLabel.textContent = 'Copied';
+        if (copyResetTimer) window.clearTimeout(copyResetTimer);
+        copyResetTimer = window.setTimeout(() => {
+          copyResetTimer = 0;
+          if (!copyBtn.isConnected) return;
+          copyBtn.classList.remove('is-copied');
+          copyBtn.setAttribute('aria-label', 'Copy code');
+          copyBtn.replaceChildren(createIcon('copy', { size: 13 }), copyLabel);
+          copyLabel.textContent = 'Copy';
+        }, 1600);
+      });
+
+      header.appendChild(filename);
+      header.appendChild(diffStrip);
+      header.appendChild(lang);
+      header.appendChild(copyBtn);
+
+      const pre = document.createElement('pre');
+      pre.className = 'at-code-body';
+      const code = document.createElement('code');
+
+      conv.codeLines.forEach((line, idx) => {
+        for (const seg of line) {
+          if (!seg.t) {
+            code.appendChild(document.createTextNode(seg.v));
+          } else {
+            const span = document.createElement('span');
+            span.className = `at-tok-${seg.t}`;
+            span.textContent = seg.v;
+            code.appendChild(span);
+          }
+        }
+        if (idx < conv.codeLines.length - 1) {
+          code.appendChild(document.createTextNode('\n'));
+        }
+      });
+
+      pre.appendChild(code);
+      card.appendChild(header);
+      card.appendChild(pre);
+      return card;
+    }
+
+    function buildMetaRow(modelName, extraText) {
+      const meta = document.createElement('div');
+      meta.className = 'at-msg-meta';
+
+      const dot = document.createElement('span');
+      dot.className = 'at-status-dot';
+      dot.setAttribute('aria-hidden', 'true');
+
+      const modelSpan = document.createElement('span');
+      modelSpan.textContent = modelName;
+
+      const sep = document.createElement('span');
+      sep.textContent = '·';
+
+      const rightSpan = document.createElement('span');
+      rightSpan.textContent = extraText;
+
+      meta.appendChild(dot);
+      meta.appendChild(modelSpan);
+      meta.appendChild(sep);
+      meta.appendChild(rightSpan);
+      return meta;
+    }
+
+    function renderActiveConversation() {
+      const agentConv = getActiveAgentConversation();
+      const effortLabel = (EFFORT_META[state.config.effortLevel] || EFFORT_META.high).label;
+
+      topbarTitleEl.textContent = agentConv.title;
+      topbarMetaEl.textContent = agentConv.meta;
+
+      overviewSummaryEl.textContent = agentConv.overview;
+      overviewModelEl.textContent = `${state.selectedModel} · ${effortLabel}`;
+
+      agentStreamSlotEl.textContent = '';
+      if (agentConv.userPrompt) {
+        const userArticle = document.createElement('article');
+        userArticle.className = 'at-msg-user';
+        userArticle.textContent = agentConv.userPrompt;
+        agentStreamSlotEl.appendChild(userArticle);
+      }
+
+      const assistantArticle = document.createElement('article');
+      assistantArticle.className = 'at-msg-assistant';
+      assistantArticle.appendChild(buildMetaRow(state.selectedModel, `${effortLabel} · 1.4s`));
+
+      if (agentConv.thoughtBody) {
+        const details = document.createElement('details');
+        details.className = 'at-thought-card';
+        details.open = true;
+        const summary = document.createElement('summary');
+        const sTitle = document.createElement('span');
+        sTitle.textContent = agentConv.thoughtTitle;
+        const sTime = document.createElement('span');
+        sTime.className = 'at-thought-meta';
+        sTime.textContent = agentConv.thoughtTime;
+        summary.appendChild(sTitle);
+        summary.appendChild(sTime);
+
+        const tBody = document.createElement('div');
+        tBody.className = 'at-thought-body';
+        tBody.textContent = agentConv.thoughtBody;
+
+        details.appendChild(summary);
+        details.appendChild(tBody);
+        assistantArticle.appendChild(details);
+      }
+
+      if (agentConv.assistantLead) {
+        const leadP = document.createElement('p');
+        leadP.textContent = agentConv.assistantLead;
+        assistantArticle.appendChild(leadP);
+      }
+
+      if (agentConv.codeLines && agentConv.codeLines.length > 0) {
+        assistantArticle.appendChild(buildCodeCard(agentConv));
+      }
+
+      agentStreamSlotEl.appendChild(assistantArticle);
+
+      for (const extra of agentConv.extraMessages) {
+        const userBubble = document.createElement('article');
+        userBubble.className = 'at-msg-user';
+        userBubble.textContent = extra.prompt;
+
+        const replyBubble = document.createElement('article');
+        replyBubble.className = 'at-msg-assistant';
+        replyBubble.appendChild(buildMetaRow(extra.model, extra.meta));
+        const p = document.createElement('p');
+        p.textContent = extra.reply;
+        replyBubble.appendChild(p);
+
+        agentStreamSlotEl.appendChild(userBubble);
+        agentStreamSlotEl.appendChild(replyBubble);
+      }
+    }
+
+    function activateAgentConversation(id) {
+      const target = agentConversations.find((c) => c.id === id);
+      if (!target) return false;
+      state.activeAgentId = target.id;
+      renderSidebarThreads();
+      renderActiveConversation();
+      conversationViewEl.scrollTop = 0;
+      return true;
+    }
+
+    function createAgentConversation() {
+      state.agentDraftCounter += 1;
+      const num = state.agentDraftCounter;
+      const newConv = {
+        id: `agent-draft-${Date.now()}-${num}`,
+        title: `New task ${num}`,
+        time: 'now',
+        meta: 'workspace',
+        icon: 'agent',
+        overview: 'New agent session · ready',
+        userPrompt: '',
+        thoughtTitle: '',
+        thoughtTime: '',
+        thoughtBody: '',
+        assistantLead: `Created new task #${num}. Describe your goal in the composer below.`,
+        codeFile: '',
+        codeDiffAdd: '',
+        codeDiffDel: '',
+        codeLang: '',
+        codeLines: [],
+        extraMessages: []
+      };
+      agentConversations.unshift(newConv);
+      state.activeAgentId = newConv.id;
+      renderSidebarThreads();
+      renderActiveConversation();
+      composerInputEl.focus();
+      return newConv.id;
+    }
+
+    function parseQueryPatch() {
+      const params = new URLSearchParams(window.location.search);
+      const patch = {};
+      let hasExplicitConfigParam = false;
+      let explicitModel = null;
+
+      if (params.has('scene')) {
+        patch.asciiScene = params.get('scene');
+        hasExplicitConfigParam = true;
+      }
+      if (params.has('effort')) {
+        patch.effortLevel = params.get('effort');
+        hasExplicitConfigParam = true;
+      }
+      if (params.has('model')) {
+        const rawModel = (params.get('model') || '').trim();
+        const aliased = MODEL_ALIAS_MAP[rawModel.toLowerCase()] || rawModel;
+        if (Object.hasOwn(MODEL_EFFORT_CAPABILITIES, aliased)) {
+          explicitModel = aliased;
+          hasExplicitConfigParam = true;
+        }
+      }
+      if (params.has('opacity')) {
+        const val = Number.parseFloat(params.get('opacity'));
+        if (Number.isFinite(val)) {
+          patch.asciiOpacity = val;
+          hasExplicitConfigParam = true;
+        }
+      }
+      if (params.has('spill')) {
+        const val = Number.parseFloat(params.get('spill'));
+        if (Number.isFinite(val)) {
+          patch.effortSpill = val;
+          hasExplicitConfigParam = true;
+        }
+      }
+      if (params.has('reducedMotion')) {
+        const rm = params.get('reducedMotion');
+        patch.reducedMotion = rm === '1' || rm === 'true';
+        hasExplicitConfigParam = true;
+      }
+
+      const menuParam = params.get('menu');
+      return {
+        patch,
+        explicitModel,
+        hasExplicitConfigParam,
+        openMenuOnBoot: menuParam === 'open' || menuParam === '1' || menuParam === 'true'
+      };
+    }
+
+    function syncEffortLabels(level) {
+      const clamped = clampEffortForContext(level);
+      const meta = EFFORT_META[clamped] || EFFORT_META.high;
+      triggerEffortPillEl.textContent = meta.label;
+      triggerEffortPillEl.dataset.effort = clamped;
+      modelTriggerEl.dataset.effort = clamped;
+      overviewModelEl.textContent = `${state.selectedModel} · ${meta.label}`;
+      syncStockEffortButtons();
+    }
+
+    function syncModelSelection(modelName) {
+      if (!Object.hasOwn(MODEL_EFFORT_CAPABILITIES, modelName)) return;
+      state.selectedModel = modelName;
+      triggerModelNameEl.textContent = modelName;
+
+      const { level: clampedLevel } = syncStockEffortButtons();
+      const nativeInfo = inspectNativeEffortOptions(modelPanelEl);
+
+      for (const row of modelOptionEls) {
+        const selected = row.dataset.model === modelName;
+        row.classList.toggle('is-selected', selected);
+        row.setAttribute('aria-selected', selected ? 'true' : 'false');
+      }
+
+      if (effortSlider && nativeInfo.levels.length >= 2) {
+        effortSlider.setLevels(nativeInfo.levels, clampedLevel);
+      }
+
+      syncEffortLabels(clampedLevel);
+      renderActiveConversation();
+    }
+
+    function applyRootAttributes(cfg) {
+      if (!state.installed) return;
+      rootEl.setAttribute('data-ag-atelier', '1');
+      rootEl.setAttribute('data-ag-scene', cfg.asciiScene);
+      rootEl.setAttribute('data-ag-effort-enabled', cfg.effortSlider ? '1' : '0');
+      if (cfg.reducedMotion) {
+        rootEl.setAttribute('data-ag-reduced-motion', '1');
+      } else {
+        rootEl.removeAttribute('data-ag-reduced-motion');
+      }
+    }
+
+    function stripRootAttributes() {
+      rootEl.removeAttribute('data-ag-atelier');
+      rootEl.removeAttribute('data-ag-scene');
+      rootEl.removeAttribute('data-ag-effort-enabled');
+      rootEl.removeAttribute('data-ag-reduced-motion');
+    }
+
+    function setModelMenuOpen(nextOpen) {
+      state.menuOpen = Boolean(nextOpen);
+      modelPanelEl.classList.toggle('is-open', state.menuOpen);
+      modelPanelEl.dataset.open = state.menuOpen ? 'true' : 'false';
+      modelPanelEl.setAttribute('aria-hidden', state.menuOpen ? 'false' : 'true');
+      modelTriggerEl.setAttribute('aria-expanded', state.menuOpen ? 'true' : 'false');
+
+      if (state.menuOpen && effortSlider) {
+        requestAnimationFrame(() => {
+          effortSlider?.triggerResize();
+        });
+      }
+    }
+
+    function persistPatch(patch) {
+      persistQueue = persistQueue.then(async () => {
+        try {
+          await fetch('/api/config', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(patch)
+          });
+        } catch {
+          // Workbench remains interactive even if server is offline
+        }
+      });
+      return persistQueue;
+    }
+
+    function syncEnginesWithConfig(nextConfig) {
+      if (!state.installed) return;
+      const clampedLevel = clampEffortForContext(nextConfig.effortLevel, state.selectedModel);
+      if (clampedLevel !== nextConfig.effortLevel) {
+        nextConfig = mergeConfig(nextConfig, { effortLevel: clampedLevel });
+        state.config = nextConfig;
+      }
+
+      applyRootAttributes(nextConfig);
+      syncEffortLabels(nextConfig.effortLevel);
+      renderActiveConversation();
+
+      if (asciiEngine) {
+        asciiEngine.setScene(nextConfig.asciiScene);
+        asciiEngine.setOpacity(nextConfig.asciiOpacity);
+        asciiEngine.setReducedMotion(nextConfig.reducedMotion);
+      }
+
+      const nativeInfo = inspectNativeEffortOptions(modelPanelEl);
+      if (nextConfig.effortSlider && nativeInfo.levels.length >= 2) {
+        mountEffortSlider();
+        if (effortSlider) {
+          effortSlider.setScene(nextConfig.asciiScene);
+          effortSlider.setSpillIntensity(nextConfig.effortSpill);
+          effortSlider.setReducedMotion(nextConfig.reducedMotion);
+          effortSlider.setLevels(nativeInfo.levels, nextConfig.effortLevel);
+        }
+      } else if (effortSlider) {
+        effortSlider.destroy();
+        effortSlider = null;
+      }
+
+      if (settingsPopover) {
+        settingsPopover.updateConfig(nextConfig);
+      }
+    }
+
+    function applyPatch(patch, { persist = true } = {}) {
+      let nextConfig = mergeConfig(state.config, patch);
+      const clampedLevel = clampEffortForContext(nextConfig.effortLevel, state.selectedModel);
+      if (clampedLevel !== nextConfig.effortLevel) {
+        nextConfig = mergeConfig(nextConfig, { effortLevel: clampedLevel });
+      }
+      state.config = nextConfig;
+      syncEnginesWithConfig(nextConfig);
+      if (persist) {
+        void persistPatch(patch);
+      }
+    }
+
+    function mountEffortSlider() {
+      if (effortSlider || !state.installed || !state.config.effortSlider) return;
+      syncStockEffortButtons();
+      const nativeInfo = inspectNativeEffortOptions(modelPanelEl);
+      if (nativeInfo.levels.length < 2) return;
+
+      effortSlider = createEffortSlider({
+        mountEl: effortMountEl,
+        panelEl: modelPanelEl,
+        levels: nativeInfo.levels,
+        initialLevel: nativeInfo.activeLevel || state.config.effortLevel,
+        scene: state.config.asciiScene,
+        spillIntensity: state.config.effortSpill,
+        reducedMotion: state.config.reducedMotion,
+        onChange: (level) => {
+          // Activate the REAL underlying native effort button (never decorative!)
+          activateNativeEffortOption(level, modelPanelEl);
+        }
+      });
+    }
+
+    function mountAtelier() {
+      state.installed = true;
+      applyRootAttributes(state.config);
+      renderSidebarThreads();
+      renderProjects();
+      syncModelSelection(state.selectedModel);
+      syncEffortLabels(state.config.effortLevel);
+
+      asciiEngine = createAsciiBackground({
+        container: asciiLayerEl,
+        scene: state.config.asciiScene,
+        opacity: state.config.asciiOpacity,
+        reducedMotion: state.config.reducedMotion
+      });
+
+      settingsPopover = createSettingsPopover({
+        mountEl: settingsMountEl,
+        config: state.config,
+        onConfigChange: (_nextConfig, patch) => {
+          applyPatch(patch);
+        },
+        onUninstall: () => {
+          void handleDemoUninstall();
+        }
+      });
+
+      if (state.config.effortSlider) {
+        mountEffortSlider();
+      }
+    }
+
+    function unmountAtelier() {
+      state.installed = false;
+      setModelMenuOpen(false);
+      if (effortSlider) {
+        effortSlider.destroy();
+        effortSlider = null;
+      }
+      if (asciiEngine) {
+        asciiEngine.destroy();
+        asciiEngine = null;
+      }
+      if (settingsPopover) {
+        settingsPopover.destroy();
+        settingsPopover = null;
+      }
+      stripRootAttributes();
+    }
+
+    async function handleDemoUninstall() {
+      unmountAtelier();
+      try {
+        await fetch('/api/demo-uninstall', { method: 'POST' });
+      } catch {
+        // Pure visual fallback works even without server
+      }
+    }
+
+    async function handleDemoRestore() {
+      try {
+        const res = await fetch('/api/demo-restore', { method: 'POST' });
+        if (res.ok && !state.bootedWithQueryOverride) {
+          const payload = await res.json();
+          if (payload && payload.config) {
+            state.config = sanitizeConfig(payload.config);
+          }
+        }
+      } catch {
+        // Fallback to existing state.config
+      }
+      mountAtelier();
+      if (state.menuOpen) {
+        setModelMenuOpen(true);
+      }
+    }
+
+    function appendWorkbenchMessage(text) {
+      const trimmed = text.trim();
+      if (!trimmed) return;
+
+      const effortLabel = (EFFORT_META[state.config.effortLevel] || EFFORT_META.high).label;
+      const agentConv = getActiveAgentConversation();
+      agentConv.extraMessages.push({
+        prompt: trimmed,
+        model: state.selectedModel,
+        meta: `${effortLabel} · 0.6s`,
+        reply: `Task queued (${state.selectedModel}, effort: ${effortLabel}).`
+      });
+      agentConv.time = 'now';
+      renderSidebarThreads();
+      renderActiveConversation();
+      conversationViewEl.scrollTop = conversationViewEl.scrollHeight;
+    }
+
+    // Wire static interactive workbench controls
+    modelTriggerEl.addEventListener('click', () => {
+      setModelMenuOpen(!state.menuOpen);
+    });
+
+    for (const row of modelOptionEls) {
+      row.addEventListener('click', () => {
+        if (row.dataset.model) {
+          syncModelSelection(row.dataset.model);
+        }
+      });
+    }
+
+    // Native effort buttons are the REAL source of truth — both direct clicks & Atelier slider trigger them!
+    for (const btn of stockEffortBtnEls) {
+      btn.addEventListener('click', () => {
+        if (btn.disabled || btn.hidden) return;
+        const level = btn.dataset.effort;
+        if (level) {
+          applyPatch({ effortLevel: level });
+        }
+      });
+    }
+
+    newThreadBtnEl.addEventListener('click', () => {
+      createAgentConversation();
+    });
+
+    sendBtnEl.addEventListener('click', () => {
+      appendWorkbenchMessage(composerInputEl.value);
+      composerInputEl.value = '';
+    });
+
+    composerInputEl.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && !event.shiftKey) {
+        event.preventDefault();
+        appendWorkbenchMessage(composerInputEl.value);
+        composerInputEl.value = '';
+      }
+    });
+
+    document.addEventListener('pointerdown', (event) => {
+      if (!state.menuOpen) return;
+      if (!modelPanelEl.contains(event.target) && !modelTriggerEl.contains(event.target)) {
+        setModelMenuOpen(false);
+      }
+    });
+
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && state.menuOpen) {
+        event.preventDefault();
+        setModelMenuOpen(false);
+        modelTriggerEl.focus();
+      }
+    });
+
+    restoreBtnEl.addEventListener('click', () => {
+      void handleDemoRestore();
+    });
+
+    async function initWorkbench() {
+      const { patch, explicitModel, hasExplicitConfigParam, openMenuOnBoot } = parseQueryPatch();
+
+      let serverInstalled = true;
+      let serverConfig = sanitizeConfig(DEFAULT_CONFIG);
+      try {
+        const res = await fetch('/api/config');
+        if (res.ok) {
+          const payload = await res.json();
+          if (payload && payload.config) {
+            serverConfig = sanitizeConfig(payload.config);
+          }
+          if (payload && typeof payload.installed === 'boolean') {
+            serverInstalled = payload.installed;
+          }
+        }
+      } catch {
+        // Offline fallback
+      }
+
+      if (explicitModel) {
+        state.selectedModel = explicitModel;
+      }
+      state.bootedWithQueryOverride = hasExplicitConfigParam;
+      state.config = mergeConfig(serverConfig, patch);
+      state.config = mergeConfig(state.config, {
+        effortLevel: clampEffortForContext(state.config.effortLevel, state.selectedModel)
+      });
+      state.installed = hasExplicitConfigParam ? true : serverInstalled;
+
+      if (openMenuOnBoot) {
+        modelPanelEl.classList.add('is-open');
+        modelPanelEl.dataset.open = 'true';
+        modelPanelEl.setAttribute('aria-hidden', 'false');
+        modelTriggerEl.setAttribute('aria-expanded', 'true');
+        state.menuOpen = true;
+      }
+
+      if (state.installed) {
+        mountAtelier();
+        if (openMenuOnBoot && effortSlider) {
+          requestAnimationFrame(() => effortSlider?.triggerResize());
+          setTimeout(() => effortSlider?.triggerResize(), 220);
+        }
+      } else {
+        renderSidebarThreads();
+        renderProjects();
+        syncStockEffortButtons();
+        renderActiveConversation();
+        unmountAtelier();
+      }
+    }
+
+    void initWorkbench();
+  </script>
+</body>
+</html>

@@ -1,0 +1,990 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="atelier-setup-token" content="__ATELIER_SETUP_TOKEN__">
+  <title>Antigravity Atelier Setup</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #080A11;
+      --surface: rgba(16, 19, 31, 0.84);
+      --surface-raised: rgba(24, 28, 44, 0.88);
+      --recessed: rgba(9, 11, 19, 0.72);
+      --border: rgba(218, 224, 252, 0.11);
+      --border-strong: rgba(218, 224, 252, 0.22);
+      --spec: rgba(255, 255, 255, 0.095);
+      --text: #EEF0F8;
+      --text-2: #B2B8D0;
+      --muted: #848CA9;
+      --accent: #9D8CF2;
+      --accent-hover: #AEA0F6;
+      --accent-fg: #0D0B18;
+      --accent-soft: rgba(157, 140, 242, 0.14);
+      --ok: #55C995;
+      --ok-bg: rgba(85, 201, 149, 0.14);
+      --warn: #E8B15E;
+      --warn-bg: rgba(232, 177, 94, 0.14);
+      --danger: #F07386;
+      --danger-solid: #D6495F;
+      --danger-soft: rgba(240, 115, 134, 0.13);
+      --font-sans: "Segoe UI Variable", "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-mono: "Cascadia Code", "JetBrains Mono", Consolas, ui-monospace, monospace;
+      --ease: cubic-bezier(0.22, 1, 0.36, 1);
+      --scrollbar-thumb: rgba(178, 184, 208, 0.36);
+      --scrollbar-track: transparent;
+      scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+      accent-color: var(--accent);
+    }
+
+    @supports not (scrollbar-color: auto) {
+      :root, .log-body {
+        scrollbar-width: auto;
+      }
+      ::-webkit-scrollbar {
+        width: 8px;
+        height: 8px;
+      }
+      ::-webkit-scrollbar-track {
+        background: var(--scrollbar-track);
+      }
+      ::-webkit-scrollbar-thumb {
+        background: var(--scrollbar-thumb);
+        border-radius: 4px;
+      }
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      min-height: 100%;
+      background:
+        radial-gradient(760px 460px at 18% -8%, rgba(157, 140, 242, 0.13), transparent 62%),
+        radial-gradient(640px 420px at 88% 108%, rgba(67, 208, 200, 0.08), transparent 60%),
+        var(--bg);
+      color: var(--text);
+      font-family: var(--font-sans);
+      font-size: 14px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    body {
+      display: grid;
+      place-items: center;
+      padding: 28px 18px;
+    }
+
+    .setup-shell {
+      width: 100%;
+      max-width: 560px;
+      background:
+        linear-gradient(180deg, rgba(255, 255, 255, 0.045) 0%, rgba(255, 255, 255, 0) 28%),
+        var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      box-shadow:
+        inset 0 1px 0 var(--spec),
+        0 26px 64px rgba(0, 0, 0, 0.56),
+        0 4px 16px rgba(0, 0, 0, 0.34);
+      backdrop-filter: blur(18px) saturate(128%);
+      -webkit-backdrop-filter: blur(18px) saturate(128%);
+      overflow: hidden;
+    }
+
+    .setup-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 20px 24px 18px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .brand-lockup {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+    }
+
+    .brand-mark {
+      width: 28px;
+      height: 28px;
+      flex: 0 0 auto;
+      color: var(--text);
+    }
+
+    .brand-copy {
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+    }
+
+    .brand-title {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      color: var(--text);
+      line-height: 1.2;
+    }
+
+    .brand-sub {
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .header-meta {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .version-chip {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-2);
+      background: var(--recessed);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 3px 7px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .state-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11.5px;
+      font-weight: 560;
+      padding: 4px 9px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--recessed);
+      color: var(--text-2);
+    }
+
+    .state-pill[data-tone="ok"] {
+      color: var(--ok);
+      background: var(--ok-bg);
+      border-color: rgba(85, 201, 149, 0.28);
+    }
+
+    .state-pill[data-tone="warn"] {
+      color: var(--warn);
+      background: var(--warn-bg);
+      border-color: rgba(232, 177, 94, 0.28);
+    }
+
+    .state-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: currentColor;
+      flex-shrink: 0;
+    }
+
+    .setup-body {
+      padding: 20px 24px 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .section-title {
+      margin: 0 0 8px;
+      font-size: 11.5px;
+      font-weight: 560;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    .status-card {
+      background: var(--recessed);
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      overflow: hidden;
+    }
+
+    .status-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+    }
+
+    .status-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 11px 14px;
+      border-bottom: 1px solid rgba(218, 224, 252, 0.06);
+    }
+
+    .status-row:last-child {
+      border-bottom: none;
+    }
+
+    .status-left {
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+      min-width: 0;
+    }
+
+    .status-label {
+      font-size: 13px;
+      font-weight: 520;
+      color: var(--text);
+    }
+
+    .status-detail {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 310px;
+    }
+
+    .status-value {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      font-weight: 540;
+      color: var(--text-2);
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .status-value[data-tone="ok"] {
+      color: var(--ok);
+    }
+
+    .status-value[data-tone="warn"] {
+      color: var(--warn);
+    }
+
+    .banner {
+      display: none;
+      padding: 11px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--accent-soft);
+      color: var(--text);
+      font-size: 12.5px;
+      line-height: 1.5;
+    }
+
+    .banner.is-visible {
+      display: block;
+    }
+
+    .banner[data-tone="ok"] {
+      background: var(--ok-bg);
+      border-color: rgba(85, 201, 149, 0.28);
+      color: #D9F7E9;
+    }
+
+    .banner[data-tone="warn"] {
+      background: var(--warn-bg);
+      border-color: rgba(232, 177, 94, 0.28);
+      color: #FBEBD0;
+    }
+
+    .banner[data-tone="error"] {
+      background: var(--danger-soft);
+      border-color: rgba(240, 115, 134, 0.34);
+      color: #FFDCE2;
+    }
+
+    .options-box {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 12px 14px;
+      background: var(--recessed);
+      border: 1px solid var(--border);
+      border-radius: 11px;
+    }
+
+    .option-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      min-height: 28px;
+    }
+
+    .option-copy {
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+    }
+
+    .option-label {
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--text);
+      cursor: pointer;
+    }
+
+    .option-hint {
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+
+    .toggle-input {
+      appearance: none;
+      -webkit-appearance: none;
+      position: relative;
+      width: 34px;
+      height: 19px;
+      border-radius: 999px;
+      border: 1px solid var(--border-strong);
+      background: rgba(255, 255, 255, 0.08);
+      cursor: pointer;
+      flex-shrink: 0;
+      margin: 0;
+      transition: background-color 160ms var(--ease), border-color 160ms var(--ease);
+    }
+
+    .toggle-input::after {
+      content: "";
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 13px;
+      height: 13px;
+      border-radius: 50%;
+      background: linear-gradient(180deg, #FCFDFF 0%, #DFE4F2 100%);
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+      transition: transform 180ms var(--ease);
+    }
+
+    .toggle-input:checked {
+      background: var(--accent);
+      border-color: var(--accent);
+    }
+
+    .toggle-input:checked::after {
+      transform: translateX(15px);
+    }
+
+    .actions-primary {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .btn {
+      min-height: 38px;
+      padding: 0 16px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface-raised);
+      color: var(--text);
+      font-family: var(--font-sans);
+      font-size: 13px;
+      font-weight: 560;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      transition: background-color 150ms var(--ease), border-color 150ms var(--ease), color 150ms var(--ease), transform 120ms var(--ease), opacity 150ms var(--ease);
+    }
+
+    .btn:hover:not(:disabled) {
+      border-color: var(--border-strong);
+      background: rgba(34, 40, 62, 0.92);
+    }
+
+    .btn:active:not(:disabled) {
+      transform: scale(0.98);
+    }
+
+    .btn:disabled {
+      opacity: 0.48;
+      cursor: not-allowed;
+    }
+
+    .btn-primary {
+      flex: 1 1 200px;
+      background: linear-gradient(180deg, var(--accent-hover) 0%, var(--accent) 100%);
+      border-color: rgba(255, 255, 255, 0.22);
+      color: var(--accent-fg);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34), 0 6px 18px rgba(157, 140, 242, 0.24);
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background: linear-gradient(180deg, #B8ACFA 0%, #A696F4 100%);
+      border-color: rgba(255, 255, 255, 0.32);
+    }
+
+    .btn-ghost {
+      background: transparent;
+      border-color: var(--border);
+      color: var(--text-2);
+    }
+
+    .btn-ghost:hover:not(:disabled) {
+      color: var(--text);
+      background: rgba(255, 255, 255, 0.05);
+    }
+
+    .btn-danger-ghost {
+      min-height: 32px;
+      padding: 0 11px;
+      font-size: 12.5px;
+      background: transparent;
+      border-color: transparent;
+      color: var(--danger);
+    }
+
+    .btn-danger-ghost:hover:not(:disabled) {
+      background: var(--danger-soft);
+      border-color: rgba(240, 115, 134, 0.28);
+      color: #FF94A5;
+    }
+
+    .btn-danger-solid {
+      background: var(--danger-solid);
+      border-color: rgba(255, 255, 255, 0.16);
+      color: #FFF7F8;
+    }
+
+    .btn-danger-solid:hover:not(:disabled) {
+      background: #E2546A;
+    }
+
+    :where(button, input, summary):focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    .log-details {
+      background: var(--recessed);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+    }
+
+    .log-details summary {
+      padding: 9px 13px;
+      font-size: 12px;
+      font-weight: 520;
+      color: var(--text-2);
+      cursor: pointer;
+      user-select: none;
+      list-style: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .log-details summary::-webkit-details-marker {
+      display: none;
+    }
+
+    .log-body {
+      margin: 0;
+      padding: 10px 13px 12px;
+      border-top: 1px solid rgba(218, 224, 252, 0.07);
+      max-height: 148px;
+      overflow-y: auto;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      line-height: 1.58;
+      color: var(--text-2);
+      white-space: pre-wrap;
+    }
+
+    .setup-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 13px 20px;
+      border-top: 1px solid var(--border);
+      background: rgba(8, 10, 17, 0.42);
+    }
+
+    .footer-note {
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+
+    .footer-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    dialog.confirm-dialog {
+      width: min(420px, calc(100vw - 32px));
+      padding: 0;
+      border: 1px solid var(--border-strong);
+      border-radius: 14px;
+      background:
+        linear-gradient(180deg, rgba(255, 255, 255, 0.05) 0%, rgba(255, 255, 255, 0) 32%),
+        #121523;
+      color: var(--text);
+      box-shadow: inset 0 1px 0 var(--spec), 0 28px 70px rgba(0, 0, 0, 0.68);
+    }
+
+    dialog.confirm-dialog::backdrop {
+      background: rgba(4, 6, 12, 0.72);
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
+    }
+
+    .dialog-inner {
+      padding: 20px 22px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .dialog-title {
+      margin: 0;
+      font-size: 15.5px;
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    .dialog-copy {
+      margin: 0;
+      font-size: 13px;
+      color: var(--text-2);
+      line-height: 1.55;
+    }
+
+    .dialog-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      padding-top: 6px;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        transition-duration: 0.01ms !important;
+        animation-duration: 0.01ms !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="setup-shell">
+    <header class="setup-header">
+      <div class="brand-lockup">
+        <svg class="brand-mark" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M3.9 19.15C6.55 11.6 9.65 3.25 12 3.25s5.45 8.35 8.1 15.9c.28.8-.62 1.47-1.45 1-2.2-1.27-4.3-12.9-6.65-12.9s-4.45 11.63-6.65 12.9c-.83.47-1.73-.2-1.45-1Z" fill="currentColor"></path>
+          <circle cx="12" cy="15.85" r="2.05" fill="#9D8CF2" fill-opacity="0.94"></circle>
+        </svg>
+        <div class="brand-copy">
+          <h1 class="brand-title">Antigravity Atelier</h1>
+          <span class="brand-sub">Local Setup &amp; Stock Revert</span>
+        </div>
+      </div>
+      <div class="header-meta">
+        <span class="version-chip" id="version-chip">v0.4.0</span>
+        <span class="state-pill" id="overall-pill" data-tone="neutral">
+          <span class="state-dot" aria-hidden="true"></span>
+          <span id="overall-text">Checking...</span>
+        </span>
+      </div>
+    </header>
+
+    <div class="setup-body">
+      <div id="status-banner" class="banner" role="status" aria-live="polite"></div>
+
+      <section aria-labelledby="env-heading">
+        <h2 id="env-heading" class="section-title">Environment</h2>
+        <div class="status-card">
+          <ul class="status-list">
+            <li class="status-row">
+              <div class="status-left">
+                <span class="status-label">Plugin files</span>
+                <span class="status-detail" id="plugin-path">Checking local path...</span>
+              </div>
+              <span class="status-value" id="plugin-state">...</span>
+            </li>
+            <li class="status-row">
+              <div class="status-left">
+                <span class="status-label">Antigravity shortcuts</span>
+                <span class="status-detail" id="shortcuts-detail">Scanning Desktop &amp; Start Menu...</span>
+              </div>
+              <span class="status-value" id="shortcuts-state">...</span>
+            </li>
+            <li class="status-row">
+              <div class="status-left">
+                <span class="status-label">Background watcher</span>
+                <span class="status-detail" id="watcher-detail">Loopback 127.0.0.1 daemon</span>
+              </div>
+              <span class="status-value" id="watcher-state">...</span>
+            </li>
+            <li class="status-row">
+              <div class="status-left">
+                <span class="status-label">Antigravity window</span>
+                <span class="status-detail" id="cdp-detail">Waiting for local debug port</span>
+              </div>
+              <span class="status-value" id="cdp-state">...</span>
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <section aria-labelledby="options-heading">
+        <h2 id="options-heading" class="section-title">Install Options</h2>
+        <div class="options-box">
+          <div class="option-row">
+            <div class="option-copy">
+              <label class="option-label" for="opt-shortcuts">Enable debug port on shortcuts</label>
+              <span class="option-hint">Adds --remote-debugging-port=0 with lossless backup</span>
+            </div>
+            <input id="opt-shortcuts" class="toggle-input" type="checkbox" checked>
+          </div>
+          <div class="option-row">
+            <div class="option-copy">
+              <label class="option-label" for="opt-autostart">Start background watcher</label>
+              <span class="option-hint">Automatically attaches Atelier when Antigravity opens</span>
+            </div>
+            <input id="opt-autostart" class="toggle-input" type="checkbox" checked>
+          </div>
+        </div>
+      </section>
+
+      <div class="actions-primary">
+        <button type="button" id="btn-install" class="btn btn-primary">Install &amp; Start Atelier</button>
+        <button type="button" id="btn-watcher" class="btn btn-ghost">Start Watcher</button>
+        <button type="button" id="btn-refresh" class="btn btn-ghost" aria-label="Refresh status">Refresh</button>
+      </div>
+
+      <details class="log-details" id="log-details">
+        <summary>
+          <span>Activity log</span>
+          <span id="log-count">0 events</span>
+        </summary>
+        <pre class="log-body" id="log-output">Setup ready. Zero host binaries or application packages are modified.</pre>
+      </details>
+    </div>
+
+    <footer class="setup-footer">
+      <button type="button" id="btn-uninstall" class="btn btn-danger-ghost">Uninstall &amp; Restore Stock</button>
+      <div class="footer-actions">
+        <span class="footer-note">127.0.0.1 local only</span>
+        <button type="button" id="btn-close" class="btn btn-ghost" style="min-height: 32px; padding: 0 12px; font-size: 12px;">Close Setup</button>
+      </div>
+    </footer>
+  </main>
+
+  <dialog id="uninstall-dialog" class="confirm-dialog" aria-labelledby="uninstall-title">
+    <div class="dialog-inner">
+      <h2 id="uninstall-title" class="dialog-title">Uninstall Antigravity Atelier?</h2>
+      <p class="dialog-copy">
+        This will stop the background watcher, revert any open Antigravity windows back to stock UI without restarting, strip the debug flag from shortcuts, and remove all Atelier plugin and config files.
+      </p>
+      <div class="dialog-actions">
+        <button type="button" id="btn-cancel-uninstall" class="btn btn-ghost" style="min-height: 34px;">Cancel</button>
+        <button type="button" id="btn-confirm-uninstall" class="btn btn-danger-solid" style="min-height: 34px;">Yes, Uninstall</button>
+      </div>
+    </div>
+  </dialog>
+
+  <script>
+    (() => {
+      const tokenMeta = document.querySelector('meta[name="atelier-setup-token"]');
+      const setupToken = tokenMeta ? tokenMeta.getAttribute('content') : '';
+
+      const els = {
+        versionChip: document.getElementById('version-chip'),
+        overallPill: document.getElementById('overall-pill'),
+        overallText: document.getElementById('overall-text'),
+        banner: document.getElementById('status-banner'),
+        pluginPath: document.getElementById('plugin-path'),
+        pluginState: document.getElementById('plugin-state'),
+        shortcutsDetail: document.getElementById('shortcuts-detail'),
+        shortcutsState: document.getElementById('shortcuts-state'),
+        watcherDetail: document.getElementById('watcher-detail'),
+        watcherState: document.getElementById('watcher-state'),
+        cdpDetail: document.getElementById('cdp-detail'),
+        cdpState: document.getElementById('cdp-state'),
+        optShortcuts: document.getElementById('opt-shortcuts'),
+        optAutostart: document.getElementById('opt-autostart'),
+        btnInstall: document.getElementById('btn-install'),
+        btnWatcher: document.getElementById('btn-watcher'),
+        btnRefresh: document.getElementById('btn-refresh'),
+        btnUninstall: document.getElementById('btn-uninstall'),
+        btnClose: document.getElementById('btn-close'),
+        logDetails: document.getElementById('log-details'),
+        logCount: document.getElementById('log-count'),
+        logOutput: document.getElementById('log-output'),
+        dialog: document.getElementById('uninstall-dialog'),
+        btnCancelUninstall: document.getElementById('btn-cancel-uninstall'),
+        btnConfirmUninstall: document.getElementById('btn-confirm-uninstall')
+      };
+
+      let busy = false;
+      let lastStatus = null;
+      let serverClosed = false;
+      const logLines = [];
+
+      function appendLog(msg) {
+        const now = new Date();
+        const stamp = now.toTimeString().slice(0, 8);
+        logLines.push(`[${stamp}] ${msg}`);
+        els.logCount.textContent = `${logLines.length} ${logLines.length === 1 ? 'event' : 'events'}`;
+        els.logOutput.textContent = logLines.join('\n');
+        els.logOutput.scrollTop = els.logOutput.scrollHeight;
+      }
+
+      function showBanner(text, tone) {
+        if (!text) {
+          els.banner.classList.remove('is-visible');
+          els.banner.textContent = '';
+          return;
+        }
+        els.banner.dataset.tone = tone || 'neutral';
+        els.banner.textContent = text;
+        els.banner.classList.add('is-visible');
+      }
+
+      function setBusy(nextBusy) {
+        busy = nextBusy;
+        const disabled = busy || serverClosed;
+        els.btnInstall.disabled = disabled;
+        els.btnWatcher.disabled = disabled;
+        els.btnRefresh.disabled = disabled;
+        els.btnUninstall.disabled = disabled;
+        els.btnConfirmUninstall.disabled = disabled;
+        els.btnClose.disabled = disabled;
+      }
+
+      async function api(method, endpoint, body) {
+        const headers = { 'X-Atelier-Setup-Token': setupToken };
+        const init = { method, headers };
+        if (body !== undefined) {
+          headers['Content-Type'] = 'application/json';
+          init.body = JSON.stringify(body);
+        }
+        const res = await fetch(endpoint, init);
+        const data = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }));
+        if (!res.ok || data.ok === false) {
+          throw new Error(data.error || `Request failed (${res.status})`);
+        }
+        return data;
+      }
+
+      function renderStatus(st) {
+        lastStatus = st;
+        if (st.version) {
+          els.versionChip.textContent = `v${st.version}`;
+        }
+
+        // Plugin
+        els.pluginPath.textContent = st.pluginDir || 'Not installed';
+        els.pluginState.textContent = st.pluginInstalled ? 'Installed' : 'Not installed';
+        els.pluginState.dataset.tone = st.pluginInstalled ? 'ok' : 'neutral';
+
+        // Shortcuts
+        const shortcuts = Array.isArray(st.shortcuts) ? st.shortcuts : [];
+        const patched = shortcuts.filter((s) => s.hasDebugFlag).length;
+        if (shortcuts.length === 0) {
+          els.shortcutsDetail.textContent = 'No Windows .lnk shortcuts found';
+          els.shortcutsState.textContent = 'None found';
+          els.shortcutsState.dataset.tone = 'neutral';
+        } else {
+          const names = shortcuts.map((s) => {
+            const parts = String(s.path).split(/[/\\]/);
+            return parts.length >= 2 ? `${parts[parts.length - 2]}/${parts[parts.length - 1]}` : s.path;
+          });
+          els.shortcutsDetail.textContent = names.join(', ');
+          els.shortcutsState.textContent = `${patched} of ${shortcuts.length} ready`;
+          els.shortcutsState.dataset.tone = patched > 0 ? 'ok' : 'warn';
+        }
+
+        // Watcher
+        els.watcherState.textContent = st.watcherActive ? `Running (PID ${st.watcherPid})` : 'Stopped';
+        els.watcherState.dataset.tone = st.watcherActive ? 'ok' : 'neutral';
+        els.watcherDetail.textContent = st.watcherActive
+          ? 'Watching local 127.0.0.1 targets'
+          : 'Not running in background';
+
+        // CDP
+        const cdp = st.cdp || { active: false };
+        if (cdp.active) {
+          els.cdpState.textContent = `Connected (${cdp.windowCount || 1})`;
+          els.cdpState.dataset.tone = 'ok';
+          els.cdpDetail.textContent = `127.0.0.1:${cdp.port}`;
+        } else {
+          els.cdpState.textContent = 'Waiting';
+          els.cdpState.dataset.tone = st.pluginInstalled ? 'warn' : 'neutral';
+          els.cdpDetail.textContent = st.pluginInstalled
+            ? 'Relaunch Antigravity from its shortcut'
+            : 'Available after install and relaunch';
+        }
+
+        // Overall status pill & action labels
+        if (st.pluginInstalled && st.watcherActive && cdp.active) {
+          els.overallPill.dataset.tone = 'ok';
+          els.overallText.textContent = 'Active';
+          showBanner('Antigravity Atelier is installed and attached live to Antigravity.', 'ok');
+        } else if (st.pluginInstalled && st.watcherActive) {
+          els.overallPill.dataset.tone = 'warn';
+          els.overallText.textContent = 'Relaunch App';
+          showBanner(
+            'Almost done: close Antigravity completely (including the system tray if running) and reopen it from its Desktop or Start Menu shortcut. Atelier will attach automatically.',
+            'warn'
+          );
+        } else if (st.pluginInstalled) {
+          els.overallPill.dataset.tone = 'warn';
+          els.overallText.textContent = 'Installed';
+        } else {
+          els.overallPill.dataset.tone = 'neutral';
+          els.overallText.textContent = 'Not Installed';
+        }
+
+        els.btnInstall.textContent = st.pluginInstalled ? 'Reinstall & Update' : 'Install & Start Atelier';
+        els.btnWatcher.textContent = st.watcherActive ? 'Stop Watcher' : 'Start Watcher';
+        els.btnUninstall.style.visibility =
+          st.pluginInstalled || st.watcherActive || patched > 0 || st.configExists ? 'visible' : 'hidden';
+      }
+
+      async function refreshStatus(silent = false) {
+        if (serverClosed) return;
+        try {
+          const data = await api('GET', '/api/status');
+          renderStatus(data.status);
+          if (!silent) appendLog('Refreshed installation status.');
+        } catch (err) {
+          if (!silent) {
+            showBanner(err.message, 'error');
+            appendLog(`Status error: ${err.message}`);
+          }
+        }
+      }
+
+      els.btnInstall.addEventListener('click', async () => {
+        setBusy(true);
+        els.logDetails.open = true;
+        appendLog('Installing Antigravity Atelier...');
+        try {
+          const data = await api('POST', '/api/install', {
+            patchShortcuts: Boolean(els.optShortcuts.checked),
+            startWatcher: Boolean(els.optAutostart.checked)
+          });
+          const rep = data.report;
+          appendLog(`Plugin deployed to ${rep.pluginDir}`);
+          if (rep.shortcuts && !rep.shortcuts.skipped) {
+            appendLog(`Shortcuts updated: ${rep.shortcuts.patchedCount} of ${rep.shortcuts.scanned}`);
+          }
+          if (rep.watcherStart && rep.watcherStart.attempted) {
+            appendLog(
+              rep.watcherStart.alreadyRunning
+                ? `Watcher already running (PID ${rep.watcherStart.pid})`
+                : `Background watcher started (PID ${rep.watcherStart.pid})`
+            );
+          }
+          if (rep.liveInjection && rep.liveInjection.ok) {
+            appendLog(`Injected live into ${rep.liveInjection.injectedCount} open window(s)`);
+          }
+          renderStatus(data.status);
+        } catch (err) {
+          showBanner(`Install failed: ${err.message}`, 'error');
+          appendLog(`Install error: ${err.message}`);
+        } finally {
+          setBusy(false);
+        }
+      });
+
+      els.btnWatcher.addEventListener('click', async () => {
+        const stopMode = Boolean(lastStatus && lastStatus.watcherActive);
+        setBusy(true);
+        els.logDetails.open = true;
+        appendLog(stopMode ? 'Stopping background watcher...' : 'Starting background watcher...');
+        try {
+          const data = await api('POST', stopMode ? '/api/watcher/stop' : '/api/watcher/start');
+          appendLog(
+            stopMode
+              ? 'Background watcher stopped.'
+              : `Background watcher active (PID ${data.report.pid ?? 'unknown'}).`
+          );
+          renderStatus(data.status);
+        } catch (err) {
+          showBanner(err.message, 'error');
+          appendLog(`Watcher error: ${err.message}`);
+        } finally {
+          setBusy(false);
+        }
+      });
+
+      els.btnRefresh.addEventListener('click', () => {
+        refreshStatus(false);
+      });
+
+      els.btnUninstall.addEventListener('click', () => {
+        if (typeof els.dialog.showModal === 'function') {
+          els.dialog.showModal();
+        }
+      });
+
+      els.btnCancelUninstall.addEventListener('click', () => {
+        els.dialog.close();
+      });
+
+      els.btnConfirmUninstall.addEventListener('click', async () => {
+        els.dialog.close();
+        setBusy(true);
+        els.logDetails.open = true;
+        appendLog('Uninstalling Atelier and restoring stock Antigravity UI...');
+        try {
+          const data = await api('POST', '/api/uninstall');
+          const rep = data.report;
+          appendLog(`Shortcuts restored: ${rep.shortcuts.revertedCount} of ${rep.shortcuts.scanned}`);
+          if (rep.liveWindows && rep.liveWindows.connected) {
+            appendLog(`Reverted ${rep.liveWindows.revertedTargets} open window(s) live.`);
+          }
+          appendLog('Uninstall complete — 100% stock Antigravity UI restored.');
+          renderStatus(data.status);
+          showBanner('Uninstall complete. Stock Antigravity UI and shortcuts have been restored.', 'ok');
+        } catch (err) {
+          showBanner(`Uninstall failed: ${err.message}`, 'error');
+          appendLog(`Uninstall error: ${err.message}`);
+        } finally {
+          setBusy(false);
+        }
+      });
+
+      els.btnClose.addEventListener('click', async () => {
+        setBusy(true);
+        serverClosed = true;
+        try {
+          await api('POST', '/api/shutdown');
+        } catch {}
+        showBanner('Setup closed. You can safely close this browser tab.', 'neutral');
+        els.overallPill.dataset.tone = 'neutral';
+        els.overallText.textContent = 'Closed';
+        window.close();
+      });
+
+      refreshStatus(true);
+      window.setInterval(() => {
+        if (!document.hidden && !busy && !serverClosed) {
+          refreshStatus(true);
+        }
+      }, 3000);
+    })();
+  </script>
+</body>
+</html>

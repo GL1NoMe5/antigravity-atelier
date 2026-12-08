@@ -1,0 +1,1099 @@
+/**
+ * Antigravity Atelier — 1-Click Lossless Uninstall & Revert Engine
+ *
+ * Includes:
+ *   1. Pure-Node [MS-SHLLINK] binary Windows .lnk parser & lossless updater
+ *      (adds and cleanly strips --remote-debugging-port=0 with zero external shells).
+ *   2. Watcher daemon graceful shutdown via loopback control lock file (never kills Antigravity).
+ *   3. Live CDP DOM & script revert across open Antigravity windows without restart.
+ *   4. Config JSON (~/.gemini/config/antigravity-atelier.json) & plugin directory cleanup.
+ */
+
+import crypto from 'node:crypto';
+import fsSync from 'node:fs';
+import fs from 'node:fs/promises';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { getDefaultConfigPath, removeConfigFile } from '../config/store.mjs';
+import { ATELIER_BINDING_NAME, DESTROY_EXPRESSION } from './bundle-builder.mjs';
+import { connectToPageTarget, listPageTargets, normalizeLoopbackUrl } from './cdp-client.mjs';
+
+export { DESTROY_EXPRESSION };
+
+export const REMOTE_DEBUG_FLAG = '--remote-debugging-port=0';
+
+const LNK_HEADER_SIZE = 0x0000004c; // 76 bytes
+const LNK_CLSID = Buffer.from([
+  0x01, 0x14, 0x02, 0x00,
+  0x00, 0x00, 0x00, 0x00,
+  0xc0, 0x00, 0x00, 0x00,
+  0x00, 0x00, 0x00, 0x46
+]);
+
+const LNK_FLAG_HAS_TARGET_ID_LIST = 0x00000001;
+const LNK_FLAG_HAS_LINK_INFO = 0x00000002;
+const LNK_FLAG_HAS_NAME = 0x00000004;
+const LNK_FLAG_HAS_RELATIVE_PATH = 0x00000008;
+const LNK_FLAG_HAS_WORKING_DIR = 0x00000010;
+const LNK_FLAG_HAS_ARGUMENTS = 0x00000020;
+const LNK_FLAG_HAS_ICON_LOCATION = 0x00000040;
+const LNK_FLAG_IS_UNICODE = 0x00000080;
+
+/**
+ * Returns the default plugin install directory (~/.gemini/config/plugins/antigravity-atelier).
+ * @param {{ homeDir?: string }} [options]
+ * @returns {string}
+ */
+export function getDefaultPluginDir(options = {}) {
+  const homeDir = options.homeDir || os.homedir();
+  return path.join(homeDir, '.gemini', 'config', 'plugins', 'antigravity-atelier');
+}
+
+/**
+ * Returns the default watcher PID lock file path (~/.gemini/config/antigravity-atelier-watch.lock.json).
+ * @param {{ homeDir?: string }} [options]
+ * @returns {string}
+ */
+export function getDefaultLockFilePath(options = {}) {
+  const homeDir = options.homeDir || os.homedir();
+  return path.join(homeDir, '.gemini', 'config', 'antigravity-atelier-watch.lock.json');
+}
+
+/**
+ * Returns the default background watcher log path (~/.gemini/config/antigravity-atelier-watch.log).
+ * @param {{ homeDir?: string }} [options]
+ * @returns {string}
+ */
+export function getDefaultWatchLogPath(options = {}) {
+  const homeDir = options.homeDir || os.homedir();
+  return path.join(homeDir, '.gemini', 'config', 'antigravity-atelier-watch.log');
+}
+
+/**
+ * Escapes regex metacharacters in a literal string.
+ * @param {string} text
+ * @returns {string}
+ */
+function escapeRegExp(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * Appends --remote-debugging-port=0 cleanly to a command-line arguments string
+ * if no --remote-debugging-port flag is already present.
+ * @param {string | null | undefined} rawArgs
+ * @param {string} [flag]
+ * @returns {string}
+ */
+export function addDebugFlagToArgs(rawArgs, flag = REMOTE_DEBUG_FLAG) {
+  const current = typeof rawArgs === 'string' ? rawArgs.trim() : '';
+  const targetFlag = typeof flag === 'string' && flag.trim() ? flag.trim() : REMOTE_DEBUG_FLAG;
+
+  const existingPortRe = /(?:^|\s)"?--remote-debugging-port(?:=\S+?)?"?(?=\s|$)/i;
+  const exactFlagRe = new RegExp(`(?:^|\\s)"?${escapeRegExp(targetFlag)}"?(?=\\s|$)`, 'i');
+
+  if (exactFlagRe.test(current) || existingPortRe.test(current)) {
+    return current;
+  }
+
+  return current.length > 0 ? `${current} ${targetFlag}` : targetFlag;
+}
+
+/**
+ * Cleanly strips --remote-debugging-port=0 from a command-line arguments string
+ * while preserving all other arguments in their original order.
+ * @param {string | null | undefined} rawArgs
+ * @param {string} [flag]
+ * @returns {string}
+ */
+export function stripDebugFlagFromArgs(rawArgs, flag = REMOTE_DEBUG_FLAG) {
+  if (typeof rawArgs !== 'string' || rawArgs.length === 0) {
+    return '';
+  }
+  const targetFlag = typeof flag === 'string' && flag.trim() ? flag.trim() : REMOTE_DEBUG_FLAG;
+  const quotedTarget = `"${targetFlag}"`;
+
+  const tokens = rawArgs
+    .trim()
+    .split(/\s+/)
+    .filter(
+      (tok) =>
+        tok.length > 0 &&
+        tok.toLowerCase() !== targetFlag.toLowerCase() &&
+        tok.toLowerCase() !== quotedTarget.toLowerCase()
+    );
+
+  return tokens.join(' ');
+}
+
+/**
+ * Reads a null-terminated ANSI or UTF-16LE string safely inside a slice.
+ * @param {Buffer} slice
+ * @param {number} relOffset
+ * @param {boolean} unicode
+ * @returns {string}
+ */
+function readNullTerminatedInSlice(slice, relOffset, unicode) {
+  if (!Number.isInteger(relOffset) || relOffset < 0 || relOffset >= slice.length) {
+    return '';
+  }
+  if (unicode) {
+    let end = relOffset;
+    while (end + 1 < slice.length) {
+      if (slice[end] === 0 && slice[end + 1] === 0) break;
+      end += 2;
+    }
+    return slice.subarray(relOffset, end).toString('utf16le');
+  }
+  let end = relOffset;
+  while (end < slice.length && slice[end] !== 0) {
+    end += 1;
+  }
+  return slice.subarray(relOffset, end).toString('latin1');
+}
+
+/**
+ * Encodes a CountedString entry according to [MS-SHLLINK] section 2.4.
+ * @param {string} value
+ * @param {boolean} isUnicode
+ * @returns {Buffer}
+ */
+function encodeCountedString(value, isUnicode) {
+  const strBuf = Buffer.from(value, isUnicode ? 'utf16le' : 'latin1');
+  const charCount = isUnicode ? strBuf.length / 2 : strBuf.length;
+  if (charCount > 0xffff) {
+    throw new Error(`Shortcut string exceeds maximum 65535 characters (${charCount})`);
+  }
+  const countBuf = Buffer.allocUnsafe(2);
+  countBuf.writeUInt16LE(charCount, 0);
+  return Buffer.concat([countBuf, strBuf]);
+}
+
+/**
+ * Parses a Windows Shell Link (.lnk) binary buffer according to [MS-SHLLINK].
+ * @param {Buffer | Uint8Array} inputBuffer
+ * @returns {{
+ *   isValid: boolean,
+ *   reason?: string,
+ *   flags?: number,
+ *   isUnicode?: boolean,
+ *   name?: string | null,
+ *   relativePath?: string | null,
+ *   workingDir?: string | null,
+ *   arguments?: string | null,
+ *   iconLocation?: string | null,
+ *   localBasePath?: string | null,
+ *   argsSlotOffset?: number,
+ *   afterArgsSlotOffset?: number
+ * }}
+ */
+export function parseLnkBuffer(inputBuffer) {
+  if (!inputBuffer || !(inputBuffer instanceof Uint8Array)) {
+    return { isValid: false, reason: 'Input is not a Buffer or Uint8Array' };
+  }
+
+  const buf = Buffer.isBuffer(inputBuffer) ? inputBuffer : Buffer.from(inputBuffer);
+  if (buf.length < LNK_HEADER_SIZE) {
+    return { isValid: false, reason: 'Buffer shorter than 76-byte ShellLinkHeader' };
+  }
+
+  const headerSize = buf.readUInt32LE(0);
+  if (headerSize !== LNK_HEADER_SIZE) {
+    return { isValid: false, reason: `Unexpected ShellLinkHeader size 0x${headerSize.toString(16)}` };
+  }
+
+  if (Buffer.compare(buf.subarray(4, 20), LNK_CLSID) !== 0) {
+    return { isValid: false, reason: 'Invalid ShellLink CLSID' };
+  }
+
+  const flags = buf.readUInt32LE(20);
+  const isUnicode = (flags & LNK_FLAG_IS_UNICODE) !== 0;
+  let offset = LNK_HEADER_SIZE;
+
+  // 1. Optional LinkTargetIDList
+  if ((flags & LNK_FLAG_HAS_TARGET_ID_LIST) !== 0) {
+    if (offset + 2 > buf.length) {
+      return { isValid: false, reason: 'Truncated LinkTargetIDList size' };
+    }
+    const idListSize = buf.readUInt16LE(offset);
+    offset += 2 + idListSize;
+    if (offset > buf.length) {
+      return { isValid: false, reason: 'Truncated LinkTargetIDList body' };
+    }
+  }
+
+  // 2. Optional LinkInfo
+  let localBasePath = null;
+  if ((flags & LNK_FLAG_HAS_LINK_INFO) !== 0) {
+    if (offset + 4 > buf.length) {
+      return { isValid: false, reason: 'Truncated LinkInfoSize' };
+    }
+    const linkInfoSize = buf.readUInt32LE(offset);
+    if (linkInfoSize < 4 || offset + linkInfoSize > buf.length) {
+      return { isValid: false, reason: 'Invalid LinkInfoSize bounds' };
+    }
+
+    if (linkInfoSize >= 0x1c) {
+      const linkInfoSlice = buf.subarray(offset, offset + linkInfoSize);
+      const linkInfoHeaderSize = linkInfoSlice.readUInt32LE(4);
+      const linkInfoFlags = linkInfoSlice.readUInt32LE(8);
+      // VolumeIDAndLocalBasePath = 0x01
+      if ((linkInfoFlags & 0x01) !== 0) {
+        if (linkInfoHeaderSize >= 0x24 && linkInfoSize >= 0x24) {
+          const uniOff = linkInfoSlice.readUInt32LE(28);
+          if (uniOff > 0 && uniOff < linkInfoSize) {
+            localBasePath = readNullTerminatedInSlice(linkInfoSlice, uniOff, true) || null;
+          }
+        }
+        if (!localBasePath) {
+          const ansiOff = linkInfoSlice.readUInt32LE(16);
+          if (ansiOff > 0 && ansiOff < linkInfoSize) {
+            localBasePath = readNullTerminatedInSlice(linkInfoSlice, ansiOff, false) || null;
+          }
+        }
+      }
+    }
+
+    offset += linkInfoSize;
+  }
+
+  function readCounted(bit) {
+    if ((flags & bit) === 0) {
+      return null;
+    }
+    if (offset + 2 > buf.length) {
+      throw new Error('Truncated StringData CountCharacters');
+    }
+    const countChars = buf.readUInt16LE(offset);
+    offset += 2;
+    const byteLength = isUnicode ? countChars * 2 : countChars;
+    if (offset + byteLength > buf.length) {
+      throw new Error('Truncated StringData payload');
+    }
+    const value = buf
+      .subarray(offset, offset + byteLength)
+      .toString(isUnicode ? 'utf16le' : 'latin1');
+    offset += byteLength;
+    return value;
+  }
+
+  try {
+    const name = readCounted(LNK_FLAG_HAS_NAME);
+    const relativePath = readCounted(LNK_FLAG_HAS_RELATIVE_PATH);
+    const workingDir = readCounted(LNK_FLAG_HAS_WORKING_DIR);
+
+    const argsSlotOffset = offset;
+    const args = readCounted(LNK_FLAG_HAS_ARGUMENTS);
+    const afterArgsSlotOffset = offset;
+
+    const iconLocation = readCounted(LNK_FLAG_HAS_ICON_LOCATION);
+
+    return {
+      isValid: true,
+      flags,
+      isUnicode,
+      name,
+      relativePath,
+      workingDir,
+      arguments: args,
+      iconLocation,
+      localBasePath,
+      argsSlotOffset,
+      afterArgsSlotOffset
+    };
+  } catch (err) {
+    return {
+      isValid: false,
+      reason: err instanceof Error ? err.message : 'Malformed StringData'
+    };
+  }
+}
+
+/**
+ * Constructs a valid [MS-SHLLINK] binary .lnk Buffer in memory (for tests & fixtures).
+ * @param {{
+ *   name?: string | null,
+ *   relativePath?: string | null,
+ *   workingDir?: string | null,
+ *   arguments?: string | null,
+ *   iconLocation?: string | null,
+ *   isUnicode?: boolean,
+ *   extraData?: Buffer
+ * }} [options]
+ * @returns {Buffer}
+ */
+export function createMockLnkBuffer(options = {}) {
+  const isUnicode = options.isUnicode !== false;
+  const name = options.name !== undefined ? options.name : 'Antigravity';
+  const relativePath =
+    options.relativePath !== undefined
+      ? options.relativePath
+      : '..\\AppData\\Local\\Programs\\antigravity\\Antigravity.exe';
+  const workingDir =
+    options.workingDir !== undefined
+      ? options.workingDir
+      : 'C:\\Users\\User\\AppData\\Local\\Programs\\antigravity';
+  const args = options.arguments !== undefined ? options.arguments : null;
+  const iconLocation =
+    options.iconLocation !== undefined
+      ? options.iconLocation
+      : 'C:\\Users\\User\\AppData\\Local\\Programs\\antigravity\\Antigravity.exe';
+
+  let flags = isUnicode ? LNK_FLAG_IS_UNICODE : 0;
+  const stringChunks = [];
+
+  if (typeof name === 'string' && name.length > 0) {
+    flags |= LNK_FLAG_HAS_NAME;
+    stringChunks.push(encodeCountedString(name, isUnicode));
+  }
+  if (typeof relativePath === 'string' && relativePath.length > 0) {
+    flags |= LNK_FLAG_HAS_RELATIVE_PATH;
+    stringChunks.push(encodeCountedString(relativePath, isUnicode));
+  }
+  if (typeof workingDir === 'string' && workingDir.length > 0) {
+    flags |= LNK_FLAG_HAS_WORKING_DIR;
+    stringChunks.push(encodeCountedString(workingDir, isUnicode));
+  }
+  if (typeof args === 'string' && args.length > 0) {
+    flags |= LNK_FLAG_HAS_ARGUMENTS;
+    stringChunks.push(encodeCountedString(args, isUnicode));
+  }
+  if (typeof iconLocation === 'string' && iconLocation.length > 0) {
+    flags |= LNK_FLAG_HAS_ICON_LOCATION;
+    stringChunks.push(encodeCountedString(iconLocation, isUnicode));
+  }
+
+  const header = Buffer.alloc(LNK_HEADER_SIZE, 0);
+  header.writeUInt32LE(LNK_HEADER_SIZE, 0);
+  LNK_CLSID.copy(header, 4);
+  header.writeUInt32LE(flags >>> 0, 20);
+  header.writeUInt32LE(0x00000001, 60); // SW_SHOWNORMAL
+
+  const terminalBlock = Buffer.isBuffer(options.extraData)
+    ? options.extraData
+    : Buffer.alloc(4, 0); // 4-byte zero TerminalBlock
+
+  return Buffer.concat([header, ...stringChunks, terminalBlock]);
+}
+
+export const buildLnkBuffer = createMockLnkBuffer;
+
+/**
+ * Losslessly updates COMMAND_LINE_ARGUMENTS inside a binary .lnk Buffer,
+ * preserving LinkTargetIDList, LinkInfo, other StringData, and ExtraData blocks byte-for-byte.
+ * @param {Buffer | Uint8Array} inputBuffer
+ * @param {string | null | ((currentArgs: string) => string)} transformOrNextArgs
+ * @returns {{ buffer: Buffer, changed: boolean, previousArgs: string, nextArgs: string }}
+ */
+export function updateLnkArguments(inputBuffer, transformOrNextArgs) {
+  const original = Buffer.isBuffer(inputBuffer) ? inputBuffer : Buffer.from(inputBuffer);
+  const parsed = parseLnkBuffer(original);
+  if (!parsed.isValid) {
+    throw new Error(`Invalid Windows .lnk shortcut buffer: ${parsed.reason || 'unknown error'}`);
+  }
+
+  const previousArgs = typeof parsed.arguments === 'string' ? parsed.arguments : '';
+  const rawNext =
+    typeof transformOrNextArgs === 'function'
+      ? transformOrNextArgs(previousArgs)
+      : transformOrNextArgs ?? '';
+  const nextArgs = typeof rawNext === 'string' ? rawNext.trim() : '';
+
+  const hadArgsFlag = (parsed.flags & LNK_FLAG_HAS_ARGUMENTS) !== 0;
+  const shouldHaveArgsFlag = nextArgs.length > 0;
+
+  if (previousArgs === nextArgs && hadArgsFlag === shouldHaveArgsFlag) {
+    return {
+      buffer: Buffer.from(original),
+      changed: false,
+      previousArgs,
+      nextArgs
+    };
+  }
+
+  const prefix = Buffer.from(original.subarray(0, parsed.argsSlotOffset));
+  const nextFlags = shouldHaveArgsFlag
+    ? (parsed.flags | LNK_FLAG_HAS_ARGUMENTS) >>> 0
+    : (parsed.flags & ~LNK_FLAG_HAS_ARGUMENTS) >>> 0;
+  prefix.writeUInt32LE(nextFlags, 20);
+
+  const encodedArgs = shouldHaveArgsFlag
+    ? encodeCountedString(nextArgs, parsed.isUnicode)
+    : Buffer.alloc(0);
+
+  const suffix = original.subarray(parsed.afterArgsSlotOffset);
+  const updated = Buffer.concat([prefix, encodedArgs, suffix]);
+
+  return {
+    buffer: updated,
+    changed: true,
+    previousArgs,
+    nextArgs
+  };
+}
+
+/**
+ * Losslessly adds --remote-debugging-port=0 to a binary .lnk Buffer.
+ * @param {Buffer | Uint8Array} inputBuffer
+ * @param {string} [flag]
+ * @returns {{ buffer: Buffer, changed: boolean, previousArgs: string, nextArgs: string }}
+ */
+export function addDebugFlagToLnkBuffer(inputBuffer, flag = REMOTE_DEBUG_FLAG) {
+  return updateLnkArguments(inputBuffer, (curr) => addDebugFlagToArgs(curr, flag));
+}
+
+/**
+ * Losslessly strips --remote-debugging-port=0 from a binary .lnk Buffer.
+ * If the shortcut originally had no arguments, clears HasArguments so the buffer
+ * returns bit-for-bit to its original state.
+ * @param {Buffer | Uint8Array} inputBuffer
+ * @param {string} [flag]
+ * @returns {{ buffer: Buffer, changed: boolean, previousArgs: string, nextArgs: string }}
+ */
+export function stripDebugFlagFromLnkBuffer(inputBuffer, flag = REMOTE_DEBUG_FLAG) {
+  return updateLnkArguments(inputBuffer, (curr) => stripDebugFlagFromArgs(curr, flag));
+}
+
+/**
+ * Checks whether parsed .lnk metadata targets the Antigravity Desktop App executable.
+ * @param {ReturnType<typeof parseLnkBuffer>} parsed
+ * @param {string} [filePath]
+ * @returns {boolean}
+ */
+export function isAntigravityShortcutMeta(parsed, filePath = '') {
+  if (!parsed || !parsed.isValid) {
+    return false;
+  }
+  const fields = [
+    path.basename(filePath || ''),
+    parsed.name || '',
+    parsed.relativePath || '',
+    parsed.workingDir || '',
+    parsed.iconLocation || '',
+    parsed.localBasePath || ''
+  ];
+
+  return fields.some((field) => /antigravity(?:\.exe)?/i.test(field));
+}
+
+/**
+ * Discovers Windows .lnk shortcuts targeting Antigravity across Desktop, Start Menu, and Taskbar.
+ * Returns an empty array on non-Windows platforms unless explicit extraDirs are passed.
+ * @param {{ platform?: string, homeDir?: string, env?: Record<string, string | undefined>, extraDirs?: string[] }} [options]
+ * @returns {Promise<string[]>}
+ */
+export async function discoverAntigravityShortcuts(options = {}) {
+  const platform = options.platform || process.platform;
+  const homeDir = options.homeDir || os.homedir();
+  const env = options.env || process.env;
+  const dirs = [];
+
+  if (Array.isArray(options.extraDirs)) {
+    dirs.push(...options.extraDirs);
+  } else if (platform === 'win32') {
+    const appData = env.APPDATA || path.join(homeDir, 'AppData', 'Roaming');
+    const publicDir = env.PUBLIC || 'C:\\Users\\Public';
+
+    dirs.push(path.join(homeDir, 'Desktop'));
+    dirs.push(path.join(publicDir, 'Desktop'));
+    dirs.push(path.join(appData, 'Microsoft', 'Windows', 'Start Menu', 'Programs'));
+    dirs.push(
+      path.join(
+        appData,
+        'Microsoft',
+        'Internet Explorer',
+        'Quick Launch',
+        'User Pinned',
+        'TaskBar'
+      )
+    );
+  }
+
+  const found = [];
+  const seen = new Set();
+
+  for (const dir of dirs) {
+    if (!dir) continue;
+    let entries;
+    try {
+      entries = await fs.readdir(dir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+
+    for (const entry of entries) {
+      const fullPath = path.join(dir, entry.name);
+      if (entry.isFile() && entry.name.toLowerCase().endsWith('.lnk')) {
+        if (seen.has(fullPath)) continue;
+        try {
+          const buf = await fs.readFile(fullPath);
+          const parsed = parseLnkBuffer(buf);
+          if (isAntigravityShortcutMeta(parsed, fullPath)) {
+            seen.add(fullPath);
+            found.push(fullPath);
+          }
+        } catch {
+          // Skip unreadable shortcut files.
+        }
+      } else if (entry.isDirectory() && /antigravity/i.test(entry.name)) {
+        try {
+          const subEntries = await fs.readdir(fullPath, { withFileTypes: true });
+          for (const sub of subEntries) {
+            if (!sub.isFile() || !sub.name.toLowerCase().endsWith('.lnk')) continue;
+            const subPath = path.join(fullPath, sub.name);
+            if (seen.has(subPath)) continue;
+            const buf = await fs.readFile(subPath);
+            const parsed = parseLnkBuffer(buf);
+            if (isAntigravityShortcutMeta(parsed, subPath)) {
+              seen.add(subPath);
+              found.push(subPath);
+            }
+          }
+        } catch {
+          // Ignore unreadable subdirectories.
+        }
+      }
+    }
+  }
+
+  return found;
+}
+
+/**
+ * Atomically writes a buffer to a target file via a temporary sibling file.
+ * @param {string} targetPath
+ * @param {Buffer} buffer
+ */
+async function writeBufferAtomically(targetPath, buffer) {
+  const dir = path.dirname(targetPath);
+  const tmpPath = path.join(dir, `.atelier-lnk.${process.pid}.${crypto.randomUUID()}.tmp`);
+  try {
+    await fs.writeFile(tmpPath, buffer);
+    await fs.rename(tmpPath, targetPath);
+  } catch (err) {
+    await fs.rm(tmpPath, { force: true }).catch(() => {});
+    throw err;
+  }
+}
+
+/**
+ * Adds --remote-debugging-port=0 to Antigravity Windows .lnk shortcuts with optional backup.
+ * @param {{
+ *   shortcutPaths?: string[],
+ *   platform?: string,
+ *   homeDir?: string,
+ *   env?: Record<string, string | undefined>,
+ *   backupDir?: string | null,
+ *   dryRun?: boolean,
+ *   flag?: string
+ * }} [options]
+ */
+export async function patchShortcutsWithDebugFlag(options = {}) {
+  const dryRun = Boolean(options.dryRun);
+  const flag = options.flag || REMOTE_DEBUG_FLAG;
+  const targets = Array.isArray(options.shortcutPaths)
+    ? options.shortcutPaths
+    : await discoverAntigravityShortcuts(options);
+
+  const items = [];
+
+  for (const lnkPath of targets) {
+    try {
+      const original = await fs.readFile(lnkPath);
+      const result = addDebugFlagToLnkBuffer(original, flag);
+      let backupPath = null;
+
+      if (result.changed && !dryRun) {
+        if (options.backupDir) {
+          await fs.mkdir(options.backupDir, { recursive: true });
+          const hash = crypto.createHash('sha256').update(lnkPath).digest('hex').slice(0, 12);
+          backupPath = path.join(options.backupDir, `${path.basename(lnkPath)}.${hash}.bak`);
+          if (!fsSync.existsSync(backupPath)) {
+            await fs.writeFile(backupPath, original);
+          }
+        }
+        await writeBufferAtomically(lnkPath, result.buffer);
+      }
+
+      items.push({
+        path: lnkPath,
+        patched: result.changed,
+        dryRun,
+        previousArgs: result.previousArgs,
+        nextArgs: result.nextArgs,
+        backupPath
+      });
+    } catch (err) {
+      items.push({
+        path: lnkPath,
+        patched: false,
+        dryRun,
+        error: err instanceof Error ? err.message : String(err)
+      });
+    }
+  }
+
+  return {
+    scanned: targets.length,
+    patchedCount: items.filter((i) => i.patched).length,
+    items
+  };
+}
+
+/**
+ * Strips --remote-debugging-port=0 from Antigravity Windows .lnk shortcuts cleanly.
+ * @param {{
+ *   shortcutPaths?: string[],
+ *   platform?: string,
+ *   homeDir?: string,
+ *   env?: Record<string, string | undefined>,
+ *   dryRun?: boolean,
+ *   flag?: string
+ * }} [options]
+ */
+export async function revertShortcutsDebugFlag(options = {}) {
+  const dryRun = Boolean(options.dryRun);
+  const flag = options.flag || REMOTE_DEBUG_FLAG;
+  const targets = Array.isArray(options.shortcutPaths)
+    ? options.shortcutPaths
+    : await discoverAntigravityShortcuts(options);
+
+  const items = [];
+
+  for (const lnkPath of targets) {
+    try {
+      const current = await fs.readFile(lnkPath);
+      const result = stripDebugFlagFromLnkBuffer(current, flag);
+      if (result.changed && !dryRun) {
+        await writeBufferAtomically(lnkPath, result.buffer);
+      }
+      items.push({
+        path: lnkPath,
+        reverted: result.changed,
+        dryRun,
+        previousArgs: result.previousArgs,
+        nextArgs: result.nextArgs
+      });
+    } catch (err) {
+      items.push({
+        path: lnkPath,
+        reverted: false,
+        dryRun,
+        error: err instanceof Error ? err.message : String(err)
+      });
+    }
+  }
+
+  return {
+    scanned: targets.length,
+    revertedCount: items.filter((i) => i.reverted).length,
+    items
+  };
+}
+
+/**
+ * Sends an authenticated loopback shutdown request to a running Atelier watcher daemon.
+ * @param {number} controlPort
+ * @param {string} token
+ * @param {number} [timeoutMs]
+ * @returns {Promise<boolean>}
+ */
+function requestWatcherLoopbackShutdown(controlPort, token, timeoutMs = 1500) {
+  if (!Number.isInteger(controlPort) || controlPort < 1 || controlPort > 65535) {
+    return Promise.resolve(false);
+  }
+  const url = normalizeLoopbackUrl(`http://127.0.0.1:${controlPort}/shutdown`, 'http');
+
+  return new Promise((resolve) => {
+    const req = http.request(
+      url,
+      {
+        method: 'POST',
+        timeout: timeoutMs,
+        headers: {
+          'x-atelier-token': String(token || ''),
+          'content-length': '0'
+        }
+      },
+      (res) => {
+        res.resume();
+        resolve(res.statusCode === 200);
+      }
+    );
+
+    req.on('timeout', () => {
+      req.destroy();
+      resolve(false);
+    });
+    req.on('error', () => {
+      resolve(false);
+    });
+    req.end();
+  });
+}
+
+/**
+ * Checks whether an OS PID is currently alive without signaling termination.
+ * @param {number} pid
+ * @returns {boolean}
+ */
+function isPidAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return Boolean(err && err.code === 'EPERM');
+  }
+}
+
+/**
+ * Stops any running Atelier watcher daemon cleanly via its PID lock file (never touches Antigravity).
+ * @param {{
+ *   lockFilePath?: string,
+ *   homeDir?: string,
+ *   skipCurrentPid?: boolean,
+ *   dryRun?: boolean,
+ *   timeoutMs?: number
+ * }} [options]
+ */
+export async function stopWatcherDaemon(options = {}) {
+  const dryRun = Boolean(options.dryRun);
+  const lockPath = options.lockFilePath || getDefaultLockFilePath(options);
+
+  let rawText;
+  try {
+    rawText = await fs.readFile(lockPath, 'utf8');
+  } catch (err) {
+    if (err && err.code === 'ENOENT') {
+      return {
+        lockPath,
+        foundLock: false,
+        stopped: false,
+        removedLock: false
+      };
+    }
+    throw err;
+  }
+
+  let lockData = null;
+  try {
+    lockData = JSON.parse(rawText);
+  } catch {
+    lockData = null;
+  }
+
+  const pid = Number.isInteger(lockData?.pid) ? lockData.pid : null;
+  const isSelf = pid === process.pid;
+
+  if (dryRun) {
+    return {
+      lockPath,
+      foundLock: true,
+      pid,
+      stopped: false,
+      removedLock: false,
+      dryRun: true
+    };
+  }
+
+  let stopped = false;
+
+  if (pid && !(options.skipCurrentPid && isSelf) && !isSelf) {
+    if (Number.isInteger(lockData?.controlPort) && typeof lockData?.token === 'string') {
+      stopped = await requestWatcherLoopbackShutdown(
+        lockData.controlPort,
+        lockData.token,
+        options.timeoutMs ?? 1500
+      );
+    }
+
+    if (!stopped && lockData?.app === 'antigravity-atelier-watch' && isPidAlive(pid)) {
+      try {
+        process.kill(pid, 'SIGTERM');
+        stopped = true;
+      } catch {
+        stopped = false;
+      }
+    }
+
+    // Give watcher a brief window to close its CDP sessions cleanly
+    if (stopped) {
+      const deadline = Date.now() + 600;
+      while (Date.now() < deadline && isPidAlive(pid)) {
+        await new Promise((r) => setTimeout(r, 40));
+      }
+    }
+  }
+
+  let removedLock = false;
+  try {
+    await fs.unlink(lockPath);
+    removedLock = true;
+  } catch (err) {
+    if (!err || err.code !== 'ENOENT') {
+      throw err;
+    }
+  }
+
+  return {
+    lockPath,
+    foundLock: true,
+    pid,
+    stopped,
+    removedLock
+  };
+}
+
+/**
+ * Connects via loopback CDP (if Antigravity is currently running with a debug port)
+ * to unregister document scripts, remove runtime bindings, and run DESTROY_EXPRESSION
+ * so open Antigravity windows immediately revert to 100% stock UI without restart.
+ * @param {{
+ *   port?: number | string,
+ *   portFile?: string,
+ *   endpoint?: any,
+ *   dryRun?: boolean,
+ *   timeoutMs?: number
+ * }} [options]
+ */
+export async function revertLiveAntigravityWindows(options = {}) {
+  const dryRun = Boolean(options.dryRun);
+  const timeoutMs = Number.isFinite(options.timeoutMs) ? options.timeoutMs : 2000;
+
+  let discovery;
+  try {
+    discovery = await listPageTargets({
+      port: options.port,
+      portFile: options.portFile,
+      endpoint: options.endpoint,
+      timeoutMs
+    });
+  } catch (err) {
+    return {
+      connected: false,
+      revertedTargets: 0,
+      targets: [],
+      note: err instanceof Error ? err.message : String(err)
+    };
+  }
+
+  if (!discovery.endpoint || discovery.targets.length === 0) {
+    return {
+      connected: false,
+      revertedTargets: 0,
+      targets: []
+    };
+  }
+
+  if (dryRun) {
+    return {
+      connected: true,
+      dryRun: true,
+      revertedTargets: 0,
+      targets: discovery.targets.map((t) => ({ id: t.id, title: t.title, reverted: false }))
+    };
+  }
+
+  const targetReports = [];
+
+  for (const target of discovery.targets) {
+    let session = null;
+    try {
+      session = await connectToPageTarget(target, { timeoutMs });
+      await session.send('Page.enable', {}, { timeoutMs }).catch(() => {});
+      await session.send('Runtime.enable', {}, { timeoutMs }).catch(() => {});
+
+      const docScriptIds = await session
+        .evaluate(
+          'Array.isArray(window.__agAtelierDocScriptIds) ? window.__agAtelierDocScriptIds : []',
+          { timeoutMs }
+        )
+        .catch(() => []);
+
+      if (Array.isArray(docScriptIds)) {
+        for (const identifier of docScriptIds) {
+          if (typeof identifier === 'string' && identifier) {
+            await session
+              .send('Page.removeScriptToEvaluateOnNewDocument', { identifier }, { timeoutMs })
+              .catch(() => {});
+          }
+        }
+      }
+
+      await session
+        .send('Runtime.removeBinding', { name: ATELIER_BINDING_NAME }, { timeoutMs })
+        .catch(() => {});
+
+      await session.evaluate(DESTROY_EXPRESSION, { timeoutMs });
+
+      targetReports.push({
+        id: target.id,
+        title: target.title,
+        reverted: true
+      });
+    } catch (err) {
+      targetReports.push({
+        id: target.id,
+        title: target.title,
+        reverted: false,
+        error: err instanceof Error ? err.message : String(err)
+      });
+    } finally {
+      if (session) {
+        await session.close();
+      }
+    }
+  }
+
+  return {
+    connected: true,
+    port: discovery.endpoint.port,
+    revertedTargets: targetReports.filter((t) => t.reverted).length,
+    targets: targetReports
+  };
+}
+
+/**
+ * Removes the installed plugin directory (~/.gemini/config/plugins/antigravity-atelier) safely.
+ * Refuses to delete paths whose basename is not "antigravity-atelier" unless allowCustomPluginDir is true.
+ * @param {{ pluginDir?: string, homeDir?: string, dryRun?: boolean, allowCustomPluginDir?: boolean }} [options]
+ */
+export async function removePluginDirectory(options = {}) {
+  const dryRun = Boolean(options.dryRun);
+  const targetDir = path.resolve(options.pluginDir || getDefaultPluginDir(options));
+  const baseName = path.basename(targetDir);
+
+  if (baseName !== 'antigravity-atelier' && !options.allowCustomPluginDir) {
+    throw new Error(
+      `Safety guard refused to remove unexpected plugin directory name "${baseName}" (${targetDir})`
+    );
+  }
+
+  let exists = false;
+  try {
+    const stat = await fs.stat(targetDir);
+    exists = stat.isDirectory() || stat.isFile();
+  } catch (err) {
+    if (!err || err.code !== 'ENOENT') {
+      throw err;
+    }
+  }
+
+  if (!exists) {
+    return { removed: false, path: targetDir, dryRun };
+  }
+
+  if (!dryRun) {
+    await fs.rm(targetDir, { recursive: true, force: true });
+  }
+
+  return { removed: !dryRun, wouldRemove: dryRun, path: targetDir, dryRun };
+}
+
+/**
+ * Executes the complete 1-Click Lossless Uninstall & Revert sequence and returns
+ * a structured JSON report of every cleaned artifact.
+ * @param {{
+ *   homeDir?: string,
+ *   configPath?: string,
+ *   pluginDir?: string,
+ *   lockFilePath?: string,
+ *   shortcutPaths?: string[],
+ *   platform?: string,
+ *   env?: Record<string, string | undefined>,
+ *   port?: number | string,
+ *   portFile?: string,
+ *   skipCdp?: boolean,
+ *   skipCurrentPid?: boolean,
+ *   allowCustomPluginDir?: boolean,
+ *   dryRun?: boolean
+ * }} [options]
+ */
+export async function uninstallAtelier(options = {}) {
+  const dryRun = Boolean(options.dryRun);
+  const configPath = options.configPath || (options.homeDir
+    ? path.join(options.homeDir, '.gemini', 'config', 'antigravity-atelier.json')
+    : getDefaultConfigPath());
+
+  // 1. Stop watcher daemon first so it cannot re-inject during live window revert
+  const watcher = await stopWatcherDaemon({
+    lockFilePath: options.lockFilePath,
+    homeDir: options.homeDir,
+    skipCurrentPid: options.skipCurrentPid,
+    dryRun
+  });
+
+  // 2. Revert live open Antigravity windows via loopback CDP without restart
+  const liveWindows = options.skipCdp
+    ? { connected: false, skipped: true, revertedTargets: 0, targets: [] }
+    : await revertLiveAntigravityWindows({
+        port: options.port,
+        portFile: options.portFile,
+        homeDir: options.homeDir,
+        env: options.env,
+        platform: options.platform,
+        dryRun
+      });
+
+  // 3. Strip --remote-debugging-port=0 from Antigravity Windows .lnk shortcuts
+  const shortcuts = await revertShortcutsDebugFlag({
+    shortcutPaths: options.shortcutPaths,
+    platform: options.platform,
+    homeDir: options.homeDir,
+    env: options.env,
+    dryRun
+  });
+
+  // 4. Remove ~/.gemini/config/antigravity-atelier.json
+  let configFile;
+  if (dryRun) {
+    const exists = fsSync.existsSync(configPath);
+    configFile = { removed: false, wouldRemove: exists, path: configPath, dryRun: true };
+  } else {
+    configFile = await removeConfigFile(configPath);
+  }
+
+  // 5. Remove ~/.gemini/config/antigravity-atelier-watch.log if present
+  const watchLogPath = options.watchLogPath || getDefaultWatchLogPath({ homeDir: options.homeDir });
+  let watchLog;
+  if (dryRun) {
+    const exists = fsSync.existsSync(watchLogPath);
+    watchLog = { removed: false, wouldRemove: exists, path: watchLogPath, dryRun: true };
+  } else {
+    let removedLog = false;
+    try {
+      await fs.unlink(watchLogPath);
+      removedLog = true;
+    } catch (err) {
+      if (!err || err.code !== 'ENOENT') {
+        throw err;
+      }
+    }
+    watchLog = { removed: removedLog, wouldRemove: false, path: watchLogPath, dryRun: false };
+  }
+
+  // 6. Remove ~/.gemini/config/plugins/antigravity-atelier
+  const pluginDir = await removePluginDirectory({
+    pluginDir: options.pluginDir,
+    homeDir: options.homeDir,
+    allowCustomPluginDir: options.allowCustomPluginDir,
+    dryRun
+  });
+
+  return {
+    ok: true,
+    dryRun,
+    timestamp: new Date().toISOString(),
+    watcher,
+    liveWindows,
+    shortcuts,
+    configFile,
+    watchLog,
+    pluginDir
+  };
+}
+
+export const runUninstall = uninstallAtelier;
+export default uninstallAtelier;

@@ -1,0 +1,164 @@
+/* ==========================================================================
+   Antigravity Atelier v0.4 — Silky Quiet-Luxury Motion Grammar
+   Single easing grammar (--at-ease, --at-ease-snap) strictly transitioning
+   compositor-friendly & non-layout properties (transform, opacity, color,
+   background-color, border-color) with zero layout or shadow-repaint thrash.
+   Strict @media (prefers-reduced-motion: reduce) & [data-ag-reduced-motion="1"]
+   fallbacks included.
+   ========================================================================== */
+
+/* ---------- Tactile Hover & Micro-Press Feedback ---------- */
+
+[data-ag-atelier="1"] .at-icon-btn,
+[data-ag-atelier="1"] .at-new-chat-btn,
+[data-ag-atelier="1"] .at-nav-item,
+[data-ag-atelier="1"] .at-settings-trigger,
+[data-ag-atelier="1"] .at-scene-card,
+[data-ag-atelier="1"] .at-setting-row,
+[data-ag-atelier="1"] .at-danger-btn,
+[data-ag-atelier="1"] .at-btn-danger-solid,
+[data-ag-atelier="1"] .at-btn-ghost,
+[data-ag-atelier="1"] [data-testid="model-selector-trigger"],
+[data-ag-atelier="1"] .at-send-btn,
+[data-ag-atelier="1"] .at-model-row,
+[data-ag-atelier="1"] [data-testid="model-selector-option"],
+[data-ag-atelier="1"] .at-effort-label,
+[data-ag-atelier="1"] .at-code-copy-btn,
+[data-ag-atelier="1"] .at-thought-card summary {
+  transition:
+    color var(--at-dur-fast) var(--at-ease),
+    background-color var(--at-dur-fast) var(--at-ease),
+    border-color var(--at-dur-fast) var(--at-ease),
+    opacity var(--at-dur-fast) var(--at-ease),
+    transform var(--at-dur-fast) var(--at-ease);
+}
+
+[data-ag-atelier="1"] .at-logo-svg,
+[data-ag-atelier="1"] [data-testid="model-selector-trigger"] .at-icon,
+[data-ag-atelier="1"] .at-thought-card summary > span:first-child::before,
+[data-ag-atelier="1"] .at-model-check {
+  transition:
+    color var(--at-dur-fast) var(--at-ease),
+    opacity var(--at-dur-fast) var(--at-ease),
+    transform var(--at-dur-med) var(--at-ease);
+}
+
+[data-ag-atelier="1"] .at-icon-btn:active,
+[data-ag-atelier="1"] .at-new-chat-btn:active,
+[data-ag-atelier="1"] .at-settings-trigger:active,
+[data-ag-atelier="1"] .at-scene-card:active,
+[data-ag-atelier="1"] .at-danger-btn:active,
+[data-ag-atelier="1"] .at-btn-danger-solid:active,
+[data-ag-atelier="1"] .at-btn-ghost:active,
+[data-ag-atelier="1"] .at-code-copy-btn:active {
+  transform: scale(0.975);
+}
+
+[data-ag-atelier="1"] .at-send-btn:active {
+  transform: translateY(0.5px) scale(0.96);
+}
+
+/* Composer focus border response (zero shadow repaint thrash over blurred glass) */
+[data-ag-atelier="1"] [data-testid="agent-input-box"] {
+  transition:
+    border-color var(--at-dur-fast) var(--at-ease);
+}
+
+/* ---------- Precision Switches & Range Thumbs ---------- */
+
+[data-ag-atelier="1"] .at-switch {
+  transition:
+    background-color var(--at-dur-fast) var(--at-ease),
+    border-color var(--at-dur-fast) var(--at-ease);
+}
+
+[data-ag-atelier="1"] .at-switch-thumb {
+  transition:
+    transform var(--at-dur-med) var(--at-ease-snap),
+    background-color var(--at-dur-fast) var(--at-ease);
+}
+
+[data-ag-atelier="1"] .at-range::-webkit-slider-thumb {
+  transition: transform var(--at-dur-fast) var(--at-ease);
+}
+
+[data-ag-atelier="1"] .at-range::-moz-range-thumb {
+  transition: transform var(--at-dur-fast) var(--at-ease);
+}
+
+/* ---------- Floating Overlays, Popovers & Effort Instrument ---------- */
+
+[data-ag-atelier="1"] .at-popover,
+[data-ag-atelier="1"] .at-model-popover {
+  transition:
+    opacity var(--at-dur-med) var(--at-ease-snap),
+    transform var(--at-dur-med) var(--at-ease-snap),
+    visibility var(--at-dur-med) var(--at-ease-snap);
+}
+
+[data-ag-atelier="1"] .at-model-effort-text,
+[data-ag-atelier="1"] .at-model-effort-pill,
+[data-ag-atelier="1"] .at-effort-badge,
+[data-ag-atelier="1"] .at-effort-badge-element {
+  transition: color var(--at-dur-med) var(--at-ease);
+}
+
+[data-ag-atelier="1"] .at-effort-track {
+  transition: border-color var(--at-dur-med) var(--at-ease);
+}
+
+[data-ag-atelier="1"] .at-effort-tick {
+  transition:
+    background-color var(--at-dur-med) var(--at-ease),
+    opacity var(--at-dur-med) var(--at-ease);
+}
+
+/* ---------- Scene Palette Transitions ---------- */
+
+[data-ag-atelier="1"] .agy-shell,
+[data-ag-atelier="1"] [data-testid="sidebar-split"],
+[data-ag-atelier="1"] .at-topbar,
+[data-ag-atelier="1"] .at-ascii-scrim,
+[data-ag-atelier="1"] .at-msg-assistant,
+[data-ag-atelier="1"] .at-msg-user,
+[data-ag-atelier="1"] .at-code-card,
+[data-ag-atelier="1"] [data-testid="overview-panel-host"] {
+  transition:
+    background-color var(--at-dur-mode) var(--at-ease),
+    border-color var(--at-dur-mode) var(--at-ease),
+    opacity var(--at-dur-mode) var(--at-ease);
+}
+
+/* ---------- Reduced Motion Strict Fallbacks ---------- */
+
+@media (prefers-reduced-motion: reduce) {
+  [data-ag-atelier="1"],
+  [data-ag-atelier="1"] *,
+  [data-ag-atelier="1"] *::before,
+  [data-ag-atelier="1"] *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  [data-ag-atelier="1"] .at-popover,
+  [data-ag-atelier="1"] .at-model-popover {
+    transform: none;
+  }
+}
+
+[data-ag-atelier="1"][data-ag-reduced-motion="1"],
+[data-ag-atelier="1"][data-ag-reduced-motion="1"] *,
+[data-ag-atelier="1"][data-ag-reduced-motion="1"] *::before,
+[data-ag-atelier="1"][data-ag-reduced-motion="1"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+
+[data-ag-atelier="1"][data-ag-reduced-motion="1"] .at-popover,
+[data-ag-atelier="1"][data-ag-reduced-motion="1"] .at-model-popover {
+  transform: none;
+}
