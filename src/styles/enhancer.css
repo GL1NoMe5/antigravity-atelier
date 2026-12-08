@@ -185,6 +185,7 @@ html[data-ag-atelier="1"][data-ag-scene="beach"] {
 [data-ag-atelier="1"] .agy-sheet .browser-hole-opaque > .flex-1.min-h-0.flex.flex-col,
 [data-ag-atelier="1"] .agy-sheet .relative.flex.h-full.w-full.min-h-0.min-w-0.outline-none,
 [data-ag-atelier="1"] [data-testid="overview-panel-host"].h-full,
+[data-ag-atelier="1"] [data-testid="window-controls-reserve"],
 [data-ag-atelier="1"] [data-testid="legacy-window-controls-reserve"] {
   background: transparent !important;
   -webkit-backdrop-filter: none !important;
@@ -323,7 +324,7 @@ html[data-ag-atelier="1"][data-ag-scene="beach"] {
   color: transparent;
 }
 
-/* Compact Settings button slot inside Live Antigravity's 30px title-menu-bar */
+/* Compact Settings button slot inside Live Antigravity's unified titlebar (v2.39+) and legacy 30px title-menu-bar */
 [data-ag-atelier="1"] .at-live-settings-slot {
   margin-left: auto;
   display: inline-flex;
@@ -335,10 +336,15 @@ html[data-ag-atelier="1"][data-ag-scene="beach"] {
   z-index: 50;
 }
 
+[data-ag-atelier="1"] .at-live-settings-slot.at-pane-toolbar-slot {
+  margin-left: 0;
+  margin-right: 6px;
+}
+
 [data-ag-atelier="1"] .at-live-settings-slot.at-floating-settings-slot {
   position: fixed;
-  top: 4px;
-  right: 112px;
+  top: 11px;
+  right: 148px;
   margin-left: 0;
   z-index: var(--at-z-popover);
 }
@@ -351,9 +357,24 @@ html[data-ag-atelier="1"][data-ag-scene="beach"] {
   font-size: 11.5px;
 }
 
+[data-ag-atelier="1"] .at-live-settings-slot.at-pane-toolbar-slot .at-settings-trigger,
+[data-ag-atelier="1"] .at-live-settings-slot.at-floating-settings-slot .at-settings-trigger {
+  height: 28px;
+  padding: 0 9px;
+  gap: 5px;
+  border-radius: 8px;
+  font-size: 12px;
+}
+
 [data-ag-atelier="1"] .at-live-settings-slot .at-settings-trigger .at-icon {
   width: 13px;
   height: 13px;
+}
+
+[data-ag-atelier="1"] .at-live-settings-slot.at-pane-toolbar-slot .at-settings-trigger .at-icon,
+[data-ag-atelier="1"] .at-live-settings-slot.at-floating-settings-slot .at-settings-trigger .at-icon {
+  width: 14px;
+  height: 14px;
 }
 
 /* Live Antigravity real Sidebar ([role="navigation"][aria-label="Sidebar"]) */
@@ -940,6 +961,37 @@ html[data-ag-atelier="1"][data-ag-scene="beach"] {
   visibility: visible;
   pointer-events: auto;
   transform: translate3d(0, 0, 0) scale(1);
+}
+
+/* Native top-layer Popover API + CSS Anchor Positioning: escapes overflow-hidden / @container titlebars */
+[data-ag-atelier="1"] .at-popover[popover] {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: 304px;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 68px);
+}
+
+[data-ag-atelier="1"] .at-popover[popover]:not(:popover-open) {
+  display: none;
+}
+
+[data-ag-atelier="1"] .at-popover[popover]:popover-open {
+  display: block;
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translate3d(0, 0, 0) scale(1);
+}
+
+@supports (position-area: block-end) {
+  [data-ag-atelier="1"] .at-popover[popover] {
+    inset: auto;
+    margin: 8px 0 0 0;
+    position-area: block-end span-inline-start;
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  }
 }
 
 [data-ag-atelier="1"] .at-popover-header {

@@ -1017,6 +1017,16 @@ export function createSettingsPopover({
     return offscreen;
   }
 
+  const supportsNativePopover =
+    typeof HTMLElement !== 'undefined' &&
+    Object.hasOwn(HTMLElement.prototype, 'popover') &&
+    typeof document.createElement('div').showPopover === 'function';
+  const supportsInvokerCommands =
+    supportsNativePopover &&
+    typeof HTMLButtonElement !== 'undefined' &&
+    'commandForElement' in HTMLButtonElement.prototype;
+  const anchorName = `--${uid}-anchor`;
+
   const root = document.createElement('div');
   root.className = 'at-settings-root';
   root.setAttribute('data-ag-atelier-owned', '1');
@@ -1028,6 +1038,13 @@ export function createSettingsPopover({
   trigger.setAttribute('aria-expanded', 'false');
   trigger.setAttribute('aria-controls', `${uid}-dialog`);
   trigger.setAttribute('aria-label', 'Atelier Settings');
+  if (supportsNativePopover) {
+    trigger.style.setProperty('anchor-name', anchorName);
+  }
+  if (supportsInvokerCommands) {
+    trigger.setAttribute('commandfor', `${uid}-dialog`);
+    trigger.setAttribute('command', 'toggle-popover');
+  }
   trigger.appendChild(createIcon('settings', { size: 15 }));
   const triggerText = document.createElement('span');
   triggerText.textContent = 'Settings';
@@ -1040,6 +1057,10 @@ export function createSettingsPopover({
   popover.setAttribute('aria-label', 'Antigravity Atelier Settings');
   popover.setAttribute('aria-hidden', 'true');
   popover.dataset.open = 'false';
+  if (supportsNativePopover) {
+    popover.setAttribute('popover', 'auto');
+    popover.style.setProperty('position-anchor', anchorName);
+  }
 
   // Header brand lockup
   const header = document.createElement('div');
@@ -1457,8 +1478,7 @@ export function createSettingsPopover({
     }
   }
 
-  function setOpen(nextOpen) {
-    if (destroyed) return;
+  function syncOpenState(nextOpen) {
     isOpen = Boolean(nextOpen);
     popover.classList.toggle('is-open', isOpen);
     popover.dataset.open = isOpen ? 'true' : 'false';
@@ -1470,19 +1490,44 @@ export function createSettingsPopover({
     syncThumbLoop();
   }
 
+  function setOpen(nextOpen) {
+    if (destroyed) return;
+    const wantOpen = Boolean(nextOpen);
+    if (supportsNativePopover && popover.isConnected) {
+      try {
+        const currentlyOpen = popover.matches(':popover-open');
+        if (wantOpen && !currentlyOpen) {
+          popover.showPopover();
+        } else if (!wantOpen && currentlyOpen) {
+          popover.hidePopover();
+        }
+      } catch {
+        // Fallback cleanly if popover cannot be toggled in detached state.
+      }
+    }
+    syncOpenState(wantOpen);
+  }
+
+  function handlePopoverToggle(event) {
+    if (destroyed) return;
+    const nextOpen = event && event.newState === 'open';
+    syncOpenState(nextOpen);
+  }
+
   function handleTriggerClick() {
+    if (supportsInvokerCommands) return;
     setOpen(!isOpen);
   }
 
   function handleDocumentPointerDown(event) {
-    if (!isOpen || destroyed) return;
+    if (supportsNativePopover || !isOpen || destroyed) return;
     if (!root.contains(event.target)) {
       setOpen(false);
     }
   }
 
   function handleDocumentKeydown(event) {
-    if (!isOpen || destroyed) return;
+    if (supportsNativePopover || !isOpen || destroyed) return;
     if (event.key === 'Escape') {
       event.preventDefault();
       setOpen(false);
@@ -1518,12 +1563,19 @@ export function createSettingsPopover({
     }
   }
 
-  trigger.addEventListener('click', handleTriggerClick);
+  if (!supportsInvokerCommands) {
+    trigger.addEventListener('click', handleTriggerClick);
+  }
+  if (supportsNativePopover) {
+    popover.addEventListener('toggle', handlePopoverToggle);
+  }
   dangerBtn.addEventListener('click', handleRequestUninstall);
   confirmCancelBtn.addEventListener('click', handleCancelUninstall);
   confirmYesBtn.addEventListener('click', handleConfirmUninstall);
-  document.addEventListener('pointerdown', handleDocumentPointerDown);
-  document.addEventListener('keydown', handleDocumentKeydown);
+  if (!supportsNativePopover) {
+    document.addEventListener('pointerdown', handleDocumentPointerDown);
+    document.addEventListener('keydown', handleDocumentKeydown);
+  }
   document.addEventListener('visibilitychange', handleVisibilityChange);
   if (mediaReduce && typeof mediaReduce.addEventListener === 'function') {
     mediaReduce.addEventListener('change', handleMotionPreferenceChange);
@@ -1548,12 +1600,23 @@ export function createSettingsPopover({
       if (destroyed) return;
       destroyed = true;
       stopThumbLoop();
-      trigger.removeEventListener('click', handleTriggerClick);
+      if (supportsNativePopover) {
+        try {
+          if (popover.isConnected && popover.matches(':popover-open')) {
+            popover.hidePopover();
+          }
+        } catch {}
+        popover.removeEventListener('toggle', handlePopoverToggle);
+      } else {
+        document.removeEventListener('pointerdown', handleDocumentPointerDown);
+        document.removeEventListener('keydown', handleDocumentKeydown);
+      }
+      if (!supportsInvokerCommands) {
+        trigger.removeEventListener('click', handleTriggerClick);
+      }
       dangerBtn.removeEventListener('click', handleRequestUninstall);
       confirmCancelBtn.removeEventListener('click', handleCancelUninstall);
       confirmYesBtn.removeEventListener('click', handleConfirmUninstall);
-      document.removeEventListener('pointerdown', handleDocumentPointerDown);
-      document.removeEventListener('keydown', handleDocumentKeydown);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       if (mediaReduce && typeof mediaReduce.removeEventListener === 'function') {
         mediaReduce.removeEventListener('change', handleMotionPreferenceChange);

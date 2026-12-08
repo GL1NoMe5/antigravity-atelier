@@ -514,6 +514,29 @@ test('cli connectors: install, remove, and injector argument parsers and isolate
     assert.equal(status.version, ATELIER_VERSION);
     assert.equal(status.pluginInstalled, false);
     assert.equal(status.cdp.active, false);
+    assert.equal(status.watcherActive, false);
+    assert.equal(status.watcherPid, null);
+
+    // Stale watcher PID in lock file must report stopped; live PID reports running
+    await fs.mkdir(path.dirname(status.lockFilePath), { recursive: true });
+    await fs.writeFile(status.lockFilePath, JSON.stringify({ pid: 9999999 }), 'utf8');
+    const staleStatus = await getInstallStatus({
+      homeDir: tmpDir,
+      shortcutPaths: [],
+      skipCdp: true,
+    });
+    assert.equal(staleStatus.watcherActive, false);
+    assert.equal(staleStatus.watcherPid, null);
+
+    await fs.writeFile(status.lockFilePath, JSON.stringify({ pid: process.pid }), 'utf8');
+    const liveStatus = await getInstallStatus({
+      homeDir: tmpDir,
+      shortcutPaths: [],
+      skipCdp: true,
+    });
+    assert.equal(liveStatus.watcherActive, true);
+    assert.equal(liveStatus.watcherPid, process.pid);
+    await fs.rm(status.lockFilePath, { force: true });
 
     // Launcher dry-run and stop on missing lock
     const dryStart = await startAtelierWatcher({ homeDir: tmpDir, dryRun: true });
@@ -572,6 +595,17 @@ test('bundle-builder v4: compactCss shrinks CSS safely without breaking calc(), 
         .a { opacity: 1; }
       }
     }
+    @supports (position-area: block-end) {
+      .at-popover[popover] {
+        position-area: block-end span-inline-start;
+        position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+      }
+    }
+    @starting-style {
+      .at-popover[popover]:popover-open {
+        opacity: 0;
+      }
+    }
   `;
   const out = compactCss(sample);
   assert.equal(out.includes('Block comment'), false);
@@ -582,6 +616,10 @@ test('bundle-builder v4: compactCss shrinks CSS safely without breaking calc(), 
   assert.ok(out.includes('[data-ag-atelier="1"] :not(.foo)>.bar,[data-testid="agent-response"]:has(>:not(.sr-only):not(:empty)){'));
   assert.ok(out.includes('@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){'));
   assert.ok(out.includes('@media (prefers-reduced-motion:reduce){'));
+  assert.ok(out.includes('@supports (position-area:block-end){'));
+  assert.ok(out.includes('position-area:block-end span-inline-start;'));
+  assert.ok(out.includes('position-try-fallbacks:flip-block,flip-inline,flip-block flip-inline'));
+  assert.ok(out.includes('@starting-style{.at-popover[popover]:popover-open{opacity:0}}'));
   assert.ok(out.length < sample.length * 0.85);
 });
 
@@ -617,6 +655,10 @@ test('bundle-builder v4: produces valid JS syntax without Chat mode, eval, or ex
   assert.ok(bundle.includes('--at-effort-low'), 'Bundle should include themed effort badge CSS tokens');
   assert.ok(bundle.includes('prefers-reduced-motion'), 'Bundle should include motion.css rules');
   assert.ok(bundle.includes(ATELIER_STYLE_ID), 'Bundle should include ATELIER_STYLE_ID');
+  assert.ok(bundle.includes('pane-titlebar-toolbar'), 'Bundle should mount cleanly into v2.39+ pane-titlebar-toolbar');
+  assert.ok(bundle.includes('window-controls-reserve'), 'Bundle should keep v2.39+ window-controls-reserve transparent');
+  assert.ok(HOST_SELECTORS.conversationList.includes('[data-testid="conversation-list-sidebar"]'));
+  assert.ok(HOST_SELECTORS.conversationItem.includes('[data-testid="conversation-row-sidebar"]'));
 
   // Must include active modules & mount window.__agAtelier API
   assert.ok(bundle.includes('createLogoMark'), 'Bundle should include icons.mjs');

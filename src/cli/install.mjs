@@ -35,6 +35,16 @@ const DEFAULT_ROOT_DIR = path.resolve(__dirname, '..', '..');
 
 const DEPLOY_ENTRIES = Object.freeze(['package.json', 'src']);
 
+function isPidAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return Boolean(err && err.code === 'EPERM');
+  }
+}
+
 /**
  * Parses CLI flags for install.mjs.
  * Defaults to mode = 'install' when neither --install nor --status is passed.
@@ -190,6 +200,10 @@ export async function getInstallStatus(options = {}) {
     }
   }
 
+  const rawWatcherPid = Number(watcherLock?.pid);
+  const watcherActive =
+    Number.isInteger(rawWatcherPid) && rawWatcherPid > 0 && isPidAlive(rawWatcherPid);
+
   return {
     version: ATELIER_VERSION,
     pluginInstalled,
@@ -197,8 +211,8 @@ export async function getInstallStatus(options = {}) {
     configExists,
     configPath,
     config,
-    watcherActive: Boolean(watcherLock?.pid),
-    watcherPid: watcherLock?.pid ?? null,
+    watcherActive,
+    watcherPid: watcherActive ? rawWatcherPid : null,
     lockFilePath,
     shortcuts,
     cdp

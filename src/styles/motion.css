@@ -96,6 +96,21 @@
     visibility var(--at-dur-med) var(--at-ease-snap);
 }
 
+[data-ag-atelier="1"] .at-popover[popover] {
+  transition:
+    opacity var(--at-dur-med) var(--at-ease-snap),
+    transform var(--at-dur-med) var(--at-ease-snap),
+    display var(--at-dur-med) allow-discrete,
+    overlay var(--at-dur-med) allow-discrete;
+}
+
+@starting-style {
+  [data-ag-atelier="1"] .at-popover[popover]:popover-open {
+    opacity: 0;
+    transform: translate3d(0, -6px, 0) scale(0.985);
+  }
+}
+
 [data-ag-atelier="1"] .at-model-effort-text,
 [data-ag-atelier="1"] .at-model-effort-pill,
 [data-ag-atelier="1"] .at-effort-badge,

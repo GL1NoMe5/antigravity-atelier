@@ -614,10 +614,47 @@ ${compiledModules}
     });
   }
 
+  function mountSlotIntoTarget(slotEl, paneToolbar, legacyTitleBar) {
+    if (paneToolbar) {
+      slotEl.className = 'at-live-settings-slot at-pane-toolbar-slot';
+      if (slotEl.parentElement !== paneToolbar || slotEl !== paneToolbar.firstElementChild) {
+        paneToolbar.insertBefore(slotEl, paneToolbar.firstChild);
+      }
+      return;
+    }
+    if (legacyTitleBar) {
+      slotEl.className = 'at-live-settings-slot';
+      if (slotEl.parentElement !== legacyTitleBar) {
+        legacyTitleBar.appendChild(slotEl);
+      }
+      return;
+    }
+    slotEl.className = 'at-live-settings-slot at-floating-settings-slot';
+    if (slotEl.parentElement !== document.body) {
+      document.body.appendChild(slotEl);
+    }
+  }
+
   function ensureHeaderControls(pass) {
     if (!document.body) return;
 
+    const workbenchRight = document.querySelector('.at-topbar-right');
+    const paneToolbar = !workbenchRight
+      ? document.querySelector('[data-testid="pane-titlebar-toolbar"]')
+      : null;
+    const legacyTitleBar = !workbenchRight && !paneToolbar
+      ? document.querySelector('[data-testid="title-menu-bar"]')
+      : null;
+
     if (settingsPopoverController && cachedSettingsRootEl && cachedSettingsRootEl.isConnected) {
+      // Promote floating fallback into the real titlebar as soon as React mounts it
+      if (injectedTopbarEl && injectedTopbarEl.isConnected) {
+        if (paneToolbar && injectedTopbarEl.parentElement !== paneToolbar) {
+          mountSlotIntoTarget(injectedTopbarEl, paneToolbar, null);
+        } else if (!paneToolbar && legacyTitleBar && injectedTopbarEl.parentElement !== legacyTitleBar) {
+          mountSlotIntoTarget(injectedTopbarEl, null, legacyTitleBar);
+        }
+      }
       return;
     }
 
@@ -638,23 +675,13 @@ ${compiledModules}
       injectedTopbarEl = null;
     }
 
-    let rightMount = document.querySelector('.at-topbar-right');
+    let rightMount = workbenchRight;
 
     if (!rightMount) {
-      const liveTitleBar = document.querySelector('[data-testid="title-menu-bar"]');
-      if (liveTitleBar) {
-        injectedTopbarEl = document.createElement('div');
-        injectedTopbarEl.className = 'at-live-settings-slot';
-        injectedTopbarEl.setAttribute('data-ag-atelier-owned', '1');
-        liveTitleBar.appendChild(injectedTopbarEl);
-        rightMount = injectedTopbarEl;
-      } else {
-        injectedTopbarEl = document.createElement('div');
-        injectedTopbarEl.className = 'at-live-settings-slot at-floating-settings-slot';
-        injectedTopbarEl.setAttribute('data-ag-atelier-owned', '1');
-        document.body.appendChild(injectedTopbarEl);
-        rightMount = injectedTopbarEl;
-      }
+      injectedTopbarEl = document.createElement('div');
+      injectedTopbarEl.setAttribute('data-ag-atelier-owned', '1');
+      mountSlotIntoTarget(injectedTopbarEl, paneToolbar, legacyTitleBar);
+      rightMount = injectedTopbarEl;
     }
 
     if (!existingRoot) {

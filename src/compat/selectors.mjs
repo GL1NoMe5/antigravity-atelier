@@ -78,12 +78,14 @@ export const HOST_SELECTORS = Object.freeze({
     '.at-overview-host'
   ]),
   conversationList: Object.freeze([
+    '[data-testid="conversation-list-sidebar"]',
     '[data-testid="conversation-list"]',
     '.at-nav-list',
     '[data-testid="sidebar-split"] nav',
     '[data-testid="sidebar-split"] ul'
   ]),
   conversationItem: Object.freeze([
+    '[data-testid="conversation-row-sidebar"]',
     '[data-testid="conversation-item"]',
     '[data-testid="sidebar-conversation-item"]',
     '[data-conversation-id]',
