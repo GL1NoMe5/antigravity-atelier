@@ -731,32 +731,47 @@ export function createEffortSlider({
       toKey === 'frost'
     ) {
       const freezingIn = toKey === 'frost';
-      pushPhaseFx(freezingIn ? 'freeze' : 'thaw', fromIdx, toIdx, freezingIn ? 0.85 : 0.78);
+      const xA = Math.min(trackBox.x + detentX(fromIdx, trackBox.w), x);
+      const xB = Math.max(trackBox.x + detentX(fromIdx, trackBox.w), x);
+      const segW = Math.max(28, xB - xA);
+      pushPhaseFx(freezingIn ? 'freeze' : 'thaw', fromIdx, toIdx, freezingIn ? 0.86 : 0.78);
 
       if (backdrop && spill > 0.01) {
-        // Crystalline ice shards radiating & crackling across the transition point
-        const shardCount = freezingIn ? 14 : 10;
-        for (let i = 0; i < shardCount; i += 1) {
-          const spread = (i / Math.max(1, shardCount - 1) - 0.5) * Math.PI * 1.35;
-          const speed = freezingIn ? (18 + rnd() * 28) : (22 + rnd() * 34);
-          spawn('shard', 'frost', xMid + (rnd() - 0.5) * 24, y + (rnd() - 0.5) * 4, {
-            vx: Math.sin(spread) * speed * (freezingIn ? 1 : 1.15),
-            vy: -Math.abs(Math.cos(spread)) * speed * 0.55 - (freezingIn ? 4 : 9),
-            rot: rnd() * Math.PI * 2,
-            vrot: (rnd() - 0.5) * 6.5,
-            max: 0.65 + rnd() * 0.42,
-            size: 2.2 + rnd() * 2.1,
+        // Soft cold cryo-mist puffs hugging the bar (cold air settles gently)
+        const mistCount = freezingIn ? 7 : 5;
+        for (let i = 0; i < mistCount; i += 1) {
+          const frac = (i + 0.5) / mistCount;
+          spawn('cryo', 'frost', xA + frac * segW + (rnd() - 0.5) * 10, y + (rnd() - 0.5) * 5, {
+            vx: (freezingIn ? -1 : 1) * (4 + rnd() * 8),
+            vy: freezingIn ? (3 + rnd() * 6) : -(4 + rnd() * 6),
+            max: 0.72 + rnd() * 0.36,
+            size: 5.2 + rnd() * 2.8,
             transition: true
           });
         }
-        // Melting frost dissolves into sparkling aqua droplets on low -> medium
+        // Fine jewel-cut ice micro-glints spaced gracefully across the traversed segment (zero blob clumping)
+        const glintCount = freezingIn ? 11 : 7;
+        for (let i = 0; i < glintCount; i += 1) {
+          const frac = (i + 0.2 + rnd() * 0.6) / glintCount;
+          spawn('shard', 'frost', xA + frac * segW, y + (rnd() - 0.5) * 10, {
+            vx: (freezingIn ? -1 : 1) * (6 + rnd() * 14) + (rnd() - 0.5) * 8,
+            vy: (rnd() - 0.62) * 16,
+            rot: rnd() * Math.PI * 2,
+            vrot: (rnd() - 0.5) * 3.8,
+            max: 0.58 + rnd() * 0.38,
+            size: 1.05 + rnd() * 0.78,
+            transition: true
+          });
+        }
+        // Melting frost releases crisp sparkling aqua micro-droplets on low -> medium
         if (!freezingIn) {
           for (let i = 0; i < 8; i += 1) {
-            spawn('droplet', 'liquid', x + (rnd() - 0.5) * 26, y + (rnd() - 0.5) * 3, {
-              vx: 10 + rnd() * 22,
-              vy: -(14 + rnd() * 18),
-              max: 0.62 + rnd() * 0.36,
-              size: 1.0 + rnd() * 0.85,
+            const frac = (i + 0.3 + rnd() * 0.5) / 8;
+            spawn('droplet', 'liquid', xA + frac * segW, y + (rnd() - 0.5) * 6, {
+              vx: 10 + rnd() * 18,
+              vy: -(10 + rnd() * 14),
+              max: 0.56 + rnd() * 0.32,
+              size: 0.85 + rnd() * 0.65,
               transition: true
             });
           }
@@ -772,41 +787,44 @@ export function createEffortSlider({
       (fromKey === 'frost' && toKey === 'vapor')
     ) {
       const evaporating = toKey === 'vapor';
-      pushPhaseFx(evaporating ? 'evaporate' : 'condense', fromIdx, toIdx, evaporating ? 0.92 : 0.78);
+      const xA = Math.min(trackBox.x + detentX(fromIdx, trackBox.w), x);
+      const xB = Math.max(trackBox.x + detentX(fromIdx, trackBox.w), x);
+      const segW = Math.max(28, xB - xA);
+      pushPhaseFx(evaporating ? 'evaporate' : 'condense', fromIdx, toIdx, evaporating ? 0.94 : 0.76);
 
       if (backdrop && spill > 0.01) {
         if (evaporating) {
-          // Billowing steam plumes boiling rapidly off the slider surface
-          for (let i = 0; i < 11; i += 1) {
-            const frac = i / 10;
-            const px = trackBox.x + detentX(fromIdx, trackBox.w) * (1 - frac * 0.4) +
-              (detentX(toIdx, trackBox.w) - detentX(fromIdx, trackBox.w)) * frac;
-            spawn('steam', 'vapor', px + (rnd() - 0.5) * 16, y + 1, {
-              vx: (rnd() - 0.5) * 14 + 6,
-              vy: -(18 + rnd() * 20),
-              max: 0.85 + rnd() * 0.48,
-              size: 5.5 + rnd() * 3.8,
+          // Silky evenly spaced steam wisps rising smoothly off the heated track segment
+          for (let i = 0; i < 10; i += 1) {
+            const frac = (i + 0.3 + rnd() * 0.4) / 10;
+            spawn('steam', 'vapor', xA + frac * segW, y + (rnd() - 0.5) * 3, {
+              vx: 6 + rnd() * 10,
+              vy: -(16 + rnd() * 18),
+              max: 0.82 + rnd() * 0.44,
+              size: 5.0 + rnd() * 3.2,
               transition: true
             });
           }
-          // Glowing thermal vapor sparks rising sharply
-          for (let i = 0; i < 8; i += 1) {
-            spawn('ember', 'vapor', xMid + (rnd() - 0.5) * 34, y, {
-              vx: (rnd() - 0.5) * 16,
-              vy: -(20 + rnd() * 24),
-              max: 0.68 + rnd() * 0.42,
-              size: 0.85 + rnd() * 0.65,
+          // Fine glowing warm vapor sparks lifting off the bar
+          for (let i = 0; i < 7; i += 1) {
+            const frac = (i + 0.2 + rnd() * 0.6) / 7;
+            spawn('ember', 'vapor', xA + frac * segW, y, {
+              vx: 4 + rnd() * 12,
+              vy: -(18 + rnd() * 20),
+              max: 0.62 + rnd() * 0.38,
+              size: 0.72 + rnd() * 0.48,
               transition: true
             });
           }
         } else {
-          // Cooling vapor condenses back into falling sapphire-aqua droplets
-          for (let i = 0; i < 10; i += 1) {
-            spawn('droplet', 'liquid', xMid + (rnd() - 0.5) * 30, y - 6 - rnd() * 14, {
-              vx: -(6 + rnd() * 14),
-              vy: 8 + rnd() * 14,
-              max: 0.58 + rnd() * 0.34,
-              size: 1.0 + rnd() * 0.85,
+          // Cooling vapor condenses cleanly into fine falling aqua droplets
+          for (let i = 0; i < 9; i += 1) {
+            const frac = (i + 0.25 + rnd() * 0.5) / 9;
+            spawn('droplet', 'liquid', xA + frac * segW, y - 5 - rnd() * 12, {
+              vx: -(5 + rnd() * 10),
+              vy: 8 + rnd() * 12,
+              max: 0.54 + rnd() * 0.30,
+              size: 0.85 + rnd() * 0.65,
               transition: true
             });
           }
@@ -815,18 +833,20 @@ export function createEffortSlider({
       return;
     }
 
-    // 3. Comet Ignition Transition (-> xhigh)
+    // 3. Comet Ignition Transition (-> xhigh): unified left-to-right luminous comet surge
     if (toKey === 'cosmos') {
-      pushPhaseFx('comet-ignite', fromIdx, toIdx, 0.74);
+      const xStart = Math.max(trackBox.x, x - Math.max(76, trackBox.w * 0.48));
+      pushPhaseFx('comet-ignite', fromIdx, toIdx, 0.70);
       if (backdrop && spill > 0.01) {
-        for (let i = 0; i < 14; i += 1) {
-          const speed = 78 + rnd() * 98;
-          spawn('comet', 'cosmos', x + (rnd() - 0.5) * 10, y + (rnd() - 0.5) * 8, {
-            vx: -speed,
-            vy: (rnd() - 0.5) * 26 - 4,
-            max: 0.34 + rnd() * 0.28,
-            size: 1.15 + rnd() * 0.85,
-            tail: 16 + rnd() * 20,
+        for (let i = 0; i < 12; i += 1) {
+          const frac = (i + rnd() * 0.6) / 12;
+          const speed = 105 + rnd() * 95;
+          spawn('comet', 'cosmos', xStart + frac * Math.max(24, x - xStart), y + (rnd() - 0.5) * 10, {
+            vx: speed,
+            vy: (rnd() - 0.5) * 6,
+            max: 0.30 + rnd() * 0.24,
+            size: 1.05 + rnd() * 0.70,
+            tail: 18 + rnd() * 22,
             transition: true
           });
         }
@@ -875,15 +895,16 @@ export function createEffortSlider({
         });
       }
     } else {
-      // Comet-tail stardust streak burst on Extra High snap
-      for (let i = 0; i < 10; i += 1) {
-        const speed = 64 + rnd() * 88;
-        spawn('comet', 'cosmos', x + (rnd() - 0.5) * 10, y + (rnd() - 0.5) * 6, {
-          vx: -speed,
-          vy: (rnd() - 0.5) * 20 - 3,
-          max: 0.36 + rnd() * 0.28,
-          size: 1.0 + rnd() * 0.75,
-          tail: 14 + rnd() * 18,
+      // Unified left-to-right comet-tail burst streaming toward Extra High thumb
+      const burstSpan = Math.max(48, x - trackBox.x);
+      for (let i = 0; i < 8; i += 1) {
+        const speed = 92 + rnd() * 90;
+        spawn('comet', 'cosmos', trackBox.x + rnd() * burstSpan * 0.78, y + (rnd() - 0.5) * 8, {
+          vx: speed,
+          vy: (rnd() - 0.5) * 6,
+          max: 0.32 + rnd() * 0.24,
+          size: 0.95 + rnd() * 0.65,
+          tail: 16 + rnd() * 20,
           transition: true
         });
       }
@@ -930,42 +951,39 @@ export function createEffortSlider({
       });
     }
     if (w.cosmos > 0.15) {
-      // High-velocity comet streaks streaming off the thumb & luminous ribbon
-      const dragBoost = dragging ? 1.75 : 1;
-      const tailDir = Math.abs(vel) > 0.35 ? -Math.sign(vel) : -1;
-      if (rnd() < k * 13.5 * w.cosmos * dragBoost) {
-        const fromThumb = rnd() < 0.68;
-        const sx = fromThumb ? fillEnd + (rnd() - 0.5) * 10 : x0 + rnd() * span;
-        const sy = y + (rnd() - 0.5) * (fromThumb ? 10 : 14);
-        const speed = 74 + rnd() * 96 + Math.min(80, Math.abs(vel) * 18);
+      // Unified left-to-right comet slipstream flowing into the glowing thumb
+      const dragBoost = dragging ? 1.65 : 1;
+      if (rnd() < k * 14.0 * w.cosmos * dragBoost) {
+        const sx = x0 + rnd() * Math.max(16, span * 0.82);
+        const sy = y + (rnd() - 0.5) * 15;
+        const speed = 92 + rnd() * 96 + Math.min(72, Math.abs(vel) * 16);
         spawn('comet', 'cosmos', sx, sy, {
-          vx: tailDir * speed,
-          vy: (rnd() - 0.5) * 16 - 2.5,
-          max: 0.28 + rnd() * 0.26,
-          size: 0.95 + rnd() * 0.70,
-          tail: 14 + rnd() * 20
+          vx: speed,
+          vy: (rnd() - 0.5) * 5,
+          max: 0.28 + rnd() * 0.24,
+          size: 0.90 + rnd() * 0.68,
+          tail: 16 + rnd() * 22
         });
       }
       if (rnd() < k * 5.2 * w.cosmos) {
-        spawn('dust', 'cosmos', x0 + rnd() * span, y + (rnd() - 0.5) * 10, {
-          vx: -(24 + rnd() * 34),
-          vy: -(4.0 + rnd() * 7.5),
-          max: 0.85 + rnd() * 0.65,
-          size: 0.65 + rnd() * 0.55
+        spawn('dust', 'cosmos', x0 + rnd() * Math.max(16, span * 0.85), y + (rnd() - 0.5) * 12, {
+          vx: 30 + rnd() * 38,
+          vy: (rnd() - 0.5) * 5,
+          max: 0.78 + rnd() * 0.55,
+          size: 0.65 + rnd() * 0.52
         });
       }
     }
-    if (w.cosmos > 0.55 && comets.length < 3 && panelW > 80 && rnd() < dt * 1.65) {
-      const leftToRight = rnd() > 0.22;
+    if (w.cosmos > 0.55 && comets.length < 3 && panelW > 80 && rnd() < dt * 1.8) {
       comets.push({
-        x: leftToRight ? trackBox.x + trackBox.w * (0.04 + rnd() * 0.28) : trackBox.x + trackBox.w * (0.72 + rnd() * 0.24),
-        y: Math.max(8, trackBox.y - 4 - rnd() * 24),
+        x: trackBox.x + trackBox.w * (0.02 + rnd() * 0.34),
+        y: Math.max(8, trackBox.y - 3 - rnd() * 22),
         life: 0,
-        max: 0.38 + rnd() * 0.20,
-        dir: leftToRight ? 1 : -1,
-        span: 108 + rnd() * 68,
-        tail: 34 + rnd() * 22,
-        slope: (rnd() - 0.35) * 14,
+        max: 0.36 + rnd() * 0.20,
+        dir: 1,
+        span: 112 + rnd() * 72,
+        tail: 36 + rnd() * 22,
+        slope: (rnd() - 0.5) * 5,
         hue: rnd()
       });
     }
@@ -987,20 +1005,28 @@ export function createEffortSlider({
         p.vx *= 0.96;
         p.size += dt * 6.2;
       } else if (p.kind === 'steam') {
-        p.vx += Math.sin(t * 3.4 + p.y * 0.08 + p.seed) * 14 * dt;
+        p.vx += Math.sin(t * 3.0 + p.y * 0.08 + p.seed) * 10 * dt;
         p.vx *= 0.95;
         p.vy *= 0.975;
-        p.size += dt * 13.5;
+        p.size += dt * 11.5;
+      } else if (p.kind === 'cryo') {
+        p.vx *= 0.94;
+        p.vy *= 0.95;
+        p.size += dt * 7.2;
       } else if (p.kind === 'shard') {
         p.vx *= 0.94;
-        p.vy += 26 * dt;
+        p.vy *= 0.95;
         p.rot += p.vrot * dt;
       } else if (p.kind === 'droplet') {
         p.vx *= 0.95;
-        p.vy += 46 * dt;
+        p.vy += 40 * dt;
       } else if (p.kind === 'comet') {
-        p.vx *= 0.985;
-        p.vy *= 0.97;
+        p.vx *= 0.99;
+        p.vy *= 0.96;
+        if (p.x > fillEndPanelX() + 2) {
+          particles.splice(i, 1);
+          continue;
+        }
       } else if (p.kind === 'bubble') {
         p.x += Math.sin(t * 3.6 + p.seed) * 3.4 * dt;
       } else if (p.kind === 'ember') {
@@ -1616,10 +1642,12 @@ export function createEffortSlider({
         ctx.fillRect(s.x, s.y, s.s, s.s);
       }
 
-      // Fast blazing comets streaking across the effort horizon
+      // Fast blazing comets streaking across the effort horizon (clamped cleanly within track span)
+      const cometMaxX = Math.min(fillEndPanelX() + 2, trackBox.x + trackBox.w);
       for (const c of comets) {
         const u = clamp(c.life / c.max, 0, 1);
         const mx = c.x + c.dir * u * c.span;
+        if (mx > cometMaxX) continue;
         const my = c.y + u * c.slope;
         const fade = Math.sin(Math.PI * u) * a;
         const tx = mx - c.dir * c.tail;
@@ -1647,64 +1675,65 @@ export function createEffortSlider({
       }
     }
 
-    // 6b. Phase-Transition Backdrop Waveforms (ice crystal dendrites, rising steam wave, comet shockwave)
+    // 6b. Phase-Transition Atmospheric Washes (soft volumetric glows only — zero wireframe rings)
     if (!reduced() && phaseFx.length > 0) {
       for (const fxWave of phaseFx) {
         const u = clamp(fxWave.life / fxWave.max, 0, 1);
         const fade = Math.sin(Math.PI * u) * spill;
+        const sweepX = fxWave.xFrom + (fxWave.x - fxWave.xFrom) * smooth(u);
         if (fxWave.kind === 'freeze' || fxWave.kind === 'thaw') {
-          // 6-ray crystalline frost star & freezing ring expanding from the transition point
-          const radius = 10 + smooth(u) * (fxWave.kind === 'freeze' ? 38 : 32);
+          const rx = 38 + smooth(u) * 28;
           ctx.save();
-          ctx.translate(fxWave.x, cy);
-          ctx.strokeStyle = isLight
-            ? `rgba(14, 134, 198, ${(0.48 * fade).toFixed(3)})`
-            : `rgba(212, 244, 255, ${(0.56 * fade).toFixed(3)})`;
-          ctx.lineWidth = 1.1;
+          ctx.translate(sweepX, cy);
+          ctx.scale(1, 0.38);
+          const fg = ctx.createRadialGradient(0, 0, 1, 0, 0, rx);
+          fg.addColorStop(0, isLight
+            ? `rgba(28, 152, 212, ${(0.22 * fade).toFixed(3)})`
+            : `rgba(210, 242, 255, ${(0.24 * fade).toFixed(3)})`);
+          fg.addColorStop(0.55, isLight
+            ? `rgba(28, 152, 212, ${(0.08 * fade).toFixed(3)})`
+            : `rgba(148, 216, 255, ${(0.09 * fade).toFixed(3)})`);
+          fg.addColorStop(1, 'rgba(180, 236, 255, 0)');
+          ctx.fillStyle = fg;
           ctx.beginPath();
-          ctx.ellipse(0, 0, radius, radius * 0.42, 0, 0, Math.PI * 2);
-          ctx.stroke();
-
-          // Delicate 6-point ice crystal dendrites around thumb
-          const rayLen = 8 + smooth(u) * 18;
-          ctx.lineWidth = 0.9;
-          for (let r = 0; r < 6; r += 1) {
-            const ang = (r * Math.PI) / 3 + fxWave.seed * 0.05;
-            const ex = Math.cos(ang) * rayLen;
-            const ey = Math.sin(ang) * rayLen * 0.65;
-            ctx.beginPath();
-            ctx.moveTo(0, 0);
-            ctx.lineTo(ex, ey);
-            // Tiny crystalline side barb
-            const bx = ex * 0.62;
-            const by = ey * 0.62;
-            ctx.moveTo(bx, by);
-            ctx.lineTo(bx + Math.cos(ang + 0.65) * 4.5, by + Math.sin(ang + 0.65) * 3.2);
-            ctx.moveTo(bx, by);
-            ctx.lineTo(bx + Math.cos(ang - 0.65) * 4.5, by + Math.sin(ang - 0.65) * 3.2);
-            ctx.stroke();
-          }
+          ctx.arc(0, 0, rx, 0, Math.PI * 2);
+          ctx.fill();
           ctx.restore();
         } else if (fxWave.kind === 'evaporate') {
-          // Warm rising heat-vapor shimmer ring lifting upward off the track
-          const liftY = cy - smooth(u) * 24;
-          const r = 18 + smooth(u) * 34;
-          ctx.strokeStyle = isLight
-            ? `rgba(216, 114, 54, ${(0.34 * fade).toFixed(3)})`
-            : `rgba(255, 224, 178, ${(0.40 * fade).toFixed(3)})`;
-          ctx.lineWidth = 1.25;
+          const liftY = cy - smooth(u) * 16;
+          const rx = 44 + smooth(u) * 26;
+          ctx.save();
+          ctx.translate(sweepX, liftY);
+          ctx.scale(1, 0.42);
+          const eg = ctx.createRadialGradient(0, 0, 1, 0, 0, rx);
+          eg.addColorStop(0, isLight
+            ? `rgba(220, 126, 58, ${(0.18 * fade).toFixed(3)})`
+            : `rgba(255, 224, 178, ${(0.20 * fade).toFixed(3)})`);
+          eg.addColorStop(0.58, isLight
+            ? `rgba(220, 126, 58, ${(0.06 * fade).toFixed(3)})`
+            : `rgba(244, 168, 102, ${(0.07 * fade).toFixed(3)})`);
+          eg.addColorStop(1, 'rgba(244, 168, 102, 0)');
+          ctx.fillStyle = eg;
           ctx.beginPath();
-          ctx.ellipse(fxWave.x, liftY, r, r * 0.28, 0, Math.PI, Math.PI * 2);
-          ctx.stroke();
+          ctx.arc(0, 0, rx, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
         } else if (fxWave.kind === 'comet-ignite') {
-          // Prismatic warp arc & shockwave burst on entering Extra High
-          const r = 12 + smooth(u) * 46;
-          const colIgn = sampleUltraColor(t * 0.5 + 0.2, isLight, starColBuf);
-          ctx.strokeStyle = rgba(colIgn, 0.58 * fade);
-          ctx.lineWidth = 1.4;
+          const headX = fxWave.xFrom + (fxWave.x - fxWave.xFrom) * smooth(Math.min(1, u * 1.35));
+          const tailLen = 68 + smooth(u) * 52;
+          const colIgn = sampleUltraColor(t * 0.48 + 0.2, isLight, starColBuf);
+          const ig = ctx.createLinearGradient(headX - tailLen, cy, headX + 8, cy);
+          ig.addColorStop(0, rgba(colIgn, 0));
+          ig.addColorStop(0.65, rgba(colIgn, (isLight ? 0.22 : 0.26) * fade));
+          ig.addColorStop(1, rgba(WHITE_RGB, (isLight ? 0.34 : 0.42) * fade));
+          ctx.fillStyle = ig;
           ctx.beginPath();
-          ctx.ellipse(fxWave.x, cy, r, r * 0.36, 0, 0, Math.PI * 2);
-          ctx.stroke();
+          ctx.moveTo(headX + 8, cy - 2);
+          ctx.lineTo(headX - tailLen, cy - 10);
+          ctx.lineTo(headX - tailLen, cy + 10);
+          ctx.lineTo(headX + 8, cy + 2);
+          ctx.closePath();
+          ctx.fill();
         }
       }
     }
@@ -1730,26 +1759,35 @@ export function createEffortSlider({
         ctx.lineTo(p.x - r * 0.62, p.y);
         ctx.closePath();
         ctx.fill();
+      } else if (p.kind === 'cryo') {
+        // Soft pale-ice cryo-mist veil settling gently around the frozen bar
+        const s = p.size;
+        const cSprite = isLight ? steamLight : steamDark;
+        const wSpan = s * 2.4;
+        const hSpan = s * 1.4;
+        ctx.globalAlpha = env * (isLight ? 0.14 : 0.13) * spill;
+        if (cSprite) ctx.drawImage(cSprite, p.x - wSpan * 0.5, p.y - hSpan * 0.5, wSpan, hSpan);
+        ctx.globalAlpha = 1;
       } else if (p.kind === 'shard') {
-        // Sharp rotating crystalline ice-shard splinter for Freezing/Thaw transitions
+        // Fine jewel-cut ice micro-glint (crisp 4-point star/diamond glint, never a chunky blob)
         const r = p.size;
-        const alpha = env * (isLight ? 0.78 : 0.86) * spill;
+        const tw = 0.6 + 0.4 * Math.sin(t * 9 + p.seed);
+        const alpha = env * tw * (isLight ? 0.72 : 0.84) * spill;
         ctx.save();
         ctx.translate(p.x, p.y);
         ctx.rotate(p.rot);
         ctx.fillStyle = isLight
           ? `rgba(18, 136, 202, ${alpha.toFixed(3)})`
-          : `rgba(218, 246, 255, ${alpha.toFixed(3)})`;
+          : `rgba(226, 248, 255, ${alpha.toFixed(3)})`;
         ctx.beginPath();
-        ctx.moveTo(0, -r * 1.45);
-        ctx.lineTo(r * 0.48, 0);
-        ctx.lineTo(0, r * 1.45);
-        ctx.lineTo(-r * 0.48, 0);
+        ctx.moveTo(0, -r * 1.35);
+        ctx.lineTo(r * 0.36, 0);
+        ctx.lineTo(0, r * 1.35);
+        ctx.lineTo(-r * 0.36, 0);
         ctx.closePath();
         ctx.fill();
-        ctx.strokeStyle = `rgba(255, 255, 255, ${(alpha * 0.8).toFixed(3)})`;
-        ctx.lineWidth = 0.65;
-        ctx.stroke();
+        ctx.fillStyle = `rgba(255, 255, 255, ${(alpha * 0.92).toFixed(3)})`;
+        ctx.fillRect(-0.5, -0.5, 1, 1);
         ctx.restore();
       } else if (p.kind === 'droplet') {
         // Sparkling sapphire-aqua splash pearl for Thaw / Condensation transitions
