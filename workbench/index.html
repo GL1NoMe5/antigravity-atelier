@@ -1313,6 +1313,13 @@
         patch.messageBoxes = mb !== '0' && mb !== 'false';
         hasExplicitConfigParam = true;
       }
+      if (params.has('boxOpacity')) {
+        const val = Number.parseFloat(params.get('boxOpacity'));
+        if (Number.isFinite(val)) {
+          patch.messageBoxOpacity = val;
+          hasExplicitConfigParam = true;
+        }
+      }
 
       const menuParam = params.get('menu');
       return {
@@ -1361,6 +1368,7 @@
       rootEl.setAttribute('data-ag-scene', cfg.asciiScene);
       rootEl.setAttribute('data-ag-effort-enabled', cfg.effortSlider ? '1' : '0');
       rootEl.setAttribute('data-ag-message-boxes', cfg.messageBoxes ? '1' : '0');
+      rootEl.style.setProperty('--at-msg-box-opacity', cfg.messageBoxOpacity.toFixed(3));
       if (cfg.reducedMotion) {
         rootEl.setAttribute('data-ag-reduced-motion', '1');
       } else {
@@ -1374,6 +1382,7 @@
       rootEl.removeAttribute('data-ag-effort-enabled');
       rootEl.removeAttribute('data-ag-message-boxes');
       rootEl.removeAttribute('data-ag-reduced-motion');
+      rootEl.style.removeProperty('--at-msg-box-opacity');
     }
 
     function setModelMenuOpen(nextOpen) {

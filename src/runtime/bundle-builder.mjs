@@ -104,6 +104,9 @@ export const DESTROY_EXPRESSION = `(() => {
         root.removeAttribute('data-ag-message-boxes');
         root.removeAttribute('data-ag-reduced-motion');
         root.removeAttribute('data-ag-palette');
+        if (root.style && typeof root.style.removeProperty === 'function') {
+          root.style.removeProperty('--at-msg-box-opacity');
+        }
       }
     }
     if (typeof window !== 'undefined') {
@@ -535,6 +538,7 @@ ${compiledModules}
     if (!root) return;
     const effortFlag = currentConfig.effortSlider ? '1' : '0';
     const messageBoxesFlag = currentConfig.messageBoxes ? '1' : '0';
+    const boxOpacityStr = currentConfig.messageBoxOpacity.toFixed(3);
     if (root.getAttribute('data-ag-atelier') !== '1') {
       root.setAttribute('data-ag-atelier', '1');
     }
@@ -546,6 +550,9 @@ ${compiledModules}
     }
     if (root.getAttribute('data-ag-message-boxes') !== messageBoxesFlag) {
       root.setAttribute('data-ag-message-boxes', messageBoxesFlag);
+    }
+    if (root.style && root.style.getPropertyValue('--at-msg-box-opacity') !== boxOpacityStr) {
+      root.style.setProperty('--at-msg-box-opacity', boxOpacityStr);
     }
     if (root.hasAttribute('data-ag-mode')) {
       root.removeAttribute('data-ag-mode');
@@ -1189,6 +1196,9 @@ ${compiledModules}
       root.removeAttribute('data-ag-message-boxes');
       root.removeAttribute('data-ag-reduced-motion');
       root.removeAttribute('data-ag-palette');
+      if (root.style && typeof root.style.removeProperty === 'function') {
+        root.style.removeProperty('--at-msg-box-opacity');
+      }
     }
 
     if (window.__agAtelier === publicApi) {

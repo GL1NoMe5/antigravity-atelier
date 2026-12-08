@@ -50,12 +50,12 @@ Built on pure Node.js ESM (`>= 22.0.0`) with **zero external npm dependencies**,
 <br/>
 
 <img src="docs/readme/icons/slider.svg" width="22" align="top" alt="" /> **Elemental Effort Slider**<br/>
-<sub>Dynamic 2–4 native reasoning stops (Frost, Liquid, Vapor, Cosmos Ultra) with a seamless prismatic opal ribbon, mirrored trigger badge, and stay-open Thinking Effort submenu.</sub>
+<sub>Dynamic 2–4 native stops (Frost, Liquid, Vapor, Cosmos Ultra) with freeze/thaw and evaporation phase transitions, blazing comet-trail Extra High physics, and a stay-open Thinking Effort submenu.</sub>
 
 <br/>
 
 <img src="docs/readme/icons/popover.svg" width="22" align="top" alt="" /> **Compact Settings Popover**<br/>
-<sub>Floating macOS-style panel with cached HiDPI live 3D scene thumbnails, background opacity, toggleable message boxes, effect intensity sliders, and instant switching.</sub>
+<sub>Floating macOS-style panel with cached HiDPI live 3D scene thumbnails, background opacity, toggleable message boxes with adjustable box opacity, and effect intensity sliders.</sub>
 
 </td>
 <td width="50%" valign="top">

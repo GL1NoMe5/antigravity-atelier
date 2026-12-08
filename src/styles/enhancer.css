@@ -302,7 +302,7 @@ html[data-ag-atelier="1"][data-ag-scene="beach"] {
   background-clip: text;
   color: transparent;
   font-weight: 600;
-  animation: at-ultra-flow 6s linear infinite;
+  animation: at-ultra-flow 2.8s linear infinite;
 }
 
 [data-ag-atelier="1"][data-ag-scene="beach"] [data-testid="model-selector-trigger"] span[data-ag-atelier-effort-badge="1"][data-effort="xhigh"] {
@@ -443,8 +443,10 @@ html[data-ag-atelier="1"][data-ag-scene="beach"] {
   opacity: 0.42;
 }
 
-/* Scene-calibrated translucent frosted liquid-glass message boxes (Milky Way, Underwater, Beach, Off) */
-[data-ag-atelier="1"][data-ag-message-boxes="1"] [data-testid="agent-response"]:not(:empty) {
+/* Scene-calibrated translucent frosted liquid-glass message boxes (Milky Way, Underwater, Beach, Off).
+   :has(> :not(.sr-only):not(:empty)) prevents empty/loading turn placeholders before Thought streams
+   from rendering as a stray frosted bar above "Working". */
+[data-ag-atelier="1"][data-ag-message-boxes="1"] [data-testid="agent-response"]:has(> :not(.sr-only):not(:empty)) {
   background: var(--at-msg-box-bg) !important;
   -webkit-backdrop-filter: var(--at-msg-box-filter) !important;
   backdrop-filter: var(--at-msg-box-filter) !important;
@@ -1217,6 +1219,11 @@ html[data-ag-atelier="1"][data-ag-scene="beach"] {
   cursor: not-allowed;
 }
 
+[data-ag-atelier="1"] .at-range:focus-visible {
+  outline: 2px solid var(--at-focus-ring);
+  outline-offset: 4px;
+}
+
 /* Tactile macOS Sonoma Switch */
 [data-ag-atelier="1"] .at-switch {
   position: relative;
@@ -1426,15 +1433,11 @@ html[data-ag-atelier="1"][data-ag-scene="beach"] {
   max-width: 78%;
   padding: 13px 17px;
   border-radius: var(--at-r-card);
-  background:
-    var(--at-glass-caustic),
-    var(--at-glass-sheen),
-    linear-gradient(142deg, var(--at-user-tint) 0%, rgba(255, 255, 255, 0) 62%),
-    var(--at-glass-tint-strong);
-  -webkit-backdrop-filter: var(--at-glass-filter);
-  backdrop-filter: var(--at-glass-filter);
+  background: var(--at-msg-box-user-bg);
+  -webkit-backdrop-filter: var(--at-msg-box-filter);
+  backdrop-filter: var(--at-msg-box-filter);
   border: 1px solid var(--at-user-border);
-  box-shadow: var(--at-shadow-card);
+  box-shadow: var(--at-msg-box-user-shadow);
   color: var(--at-text);
   font-size: 14px;
   line-height: 1.58;
@@ -1449,11 +1452,11 @@ html[data-ag-atelier="1"][data-ag-scene="beach"] {
   gap: 14px;
   padding: 17px 20px 18px;
   border-radius: var(--at-r-card);
-  background: var(--at-glass-caustic), var(--at-glass-sheen), var(--at-glass-tint);
-  -webkit-backdrop-filter: var(--at-glass-filter);
-  backdrop-filter: var(--at-glass-filter);
-  border: 1px solid var(--at-glass-edge);
-  box-shadow: var(--at-shadow-card);
+  background: var(--at-msg-box-bg);
+  -webkit-backdrop-filter: var(--at-msg-box-filter);
+  backdrop-filter: var(--at-msg-box-filter);
+  border: 1px solid var(--at-msg-box-border);
+  box-shadow: var(--at-msg-box-shadow);
   color: var(--at-text);
   font-size: 14px;
   line-height: 1.66;
@@ -1910,7 +1913,7 @@ html[data-ag-atelier="1"][data-ag-scene="beach"] {
   color: transparent;
   text-shadow: none;
   font-weight: 620;
-  animation: at-ultra-flow 6s linear infinite;
+  animation: at-ultra-flow 2.8s linear infinite;
 }
 
 /* Machined tactile icon-only send button */
@@ -2151,7 +2154,7 @@ html[data-ag-atelier="1"][data-ag-scene="beach"] {
   color: transparent;
   text-shadow: none;
   font-weight: 620;
-  animation: at-ultra-flow 6s linear infinite;
+  animation: at-ultra-flow 2.8s linear infinite;
 }
 
 [data-ag-atelier="1"] .at-effort-section[data-effort="xhigh"] .at-effort-track {
@@ -2535,7 +2538,7 @@ html[data-ag-atelier="1"][data-ag-scene="beach"] {
     background: HighlightText;
   }
 
-  [data-ag-atelier="1"][data-ag-message-boxes="1"] [data-testid="agent-response"]:not(:empty),
+  [data-ag-atelier="1"][data-ag-message-boxes="1"] [data-testid="agent-response"]:has(> :not(.sr-only):not(:empty)),
   [data-ag-atelier="1"][data-ag-message-boxes="1"] [data-testid="user-message-bubble"],
   [data-ag-atelier="1"][data-ag-message-boxes="1"] [data-testid="cascade-system-message-toolbar"],
   [data-ag-atelier="1"][data-ag-message-boxes="1"] [data-testid="user-message-actions"] {

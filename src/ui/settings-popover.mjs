@@ -1199,7 +1199,36 @@ export function createSettingsPopover({
   msgBoxesRow.appendChild(msgBoxesLabel);
   msgBoxesRow.appendChild(msgBoxesControl);
 
-  // Row 4: Effort effects toggle
+  // Row 4: Box opacity slider (50% = balanced default frosted look, 100% = near-opaque)
+  const msgBoxOpacityRow = document.createElement('div');
+  msgBoxOpacityRow.className = 'at-setting-row';
+  const msgBoxOpacityLabel = document.createElement('label');
+  msgBoxOpacityLabel.className = 'at-setting-label';
+  msgBoxOpacityLabel.htmlFor = `${uid}-message-box-opacity`;
+  msgBoxOpacityLabel.textContent = 'Box opacity';
+  const msgBoxOpacityControl = document.createElement('div');
+  msgBoxOpacityControl.className = 'at-setting-control';
+  const msgBoxOpacityRange = document.createElement('input');
+  msgBoxOpacityRange.id = `${uid}-message-box-opacity`;
+  msgBoxOpacityRange.type = 'range';
+  msgBoxOpacityRange.className = 'at-range';
+  msgBoxOpacityRange.dataset.setting = 'messageBoxOpacity';
+  msgBoxOpacityRange.min = '0';
+  msgBoxOpacityRange.max = '100';
+  msgBoxOpacityRange.step = '1';
+  msgBoxOpacityRange.addEventListener('input', () => {
+    const pct = Number(msgBoxOpacityRange.value);
+    syncRangeTrack(msgBoxOpacityRange, pct);
+    commitPatch({ messageBoxOpacity: Math.min(1, Math.max(0, pct / 100)) });
+  });
+  const msgBoxOpacityValue = document.createElement('span');
+  msgBoxOpacityValue.className = 'at-setting-value';
+  msgBoxOpacityControl.appendChild(msgBoxOpacityRange);
+  msgBoxOpacityControl.appendChild(msgBoxOpacityValue);
+  msgBoxOpacityRow.appendChild(msgBoxOpacityLabel);
+  msgBoxOpacityRow.appendChild(msgBoxOpacityControl);
+
+  // Row 5: Effort effects toggle
   const effortRow = document.createElement('div');
   effortRow.className = 'at-setting-row';
   const effortLabel = document.createElement('span');
@@ -1254,6 +1283,7 @@ export function createSettingsPopover({
   settingList.appendChild(bgRow);
   settingList.appendChild(opacityRow);
   settingList.appendChild(msgBoxesRow);
+  settingList.appendChild(msgBoxOpacityRow);
   settingList.appendChild(effortRow);
   settingList.appendChild(spillRow);
   popover.appendChild(settingList);
@@ -1398,6 +1428,12 @@ export function createSettingsPopover({
     const msgBoxesEnabled = Boolean(currentConfig.messageBoxes);
     msgBoxesSwitch.classList.toggle('is-on', msgBoxesEnabled);
     msgBoxesSwitch.setAttribute('aria-checked', msgBoxesEnabled ? 'true' : 'false');
+
+    const msgBoxOpacityPct = Math.round(currentConfig.messageBoxOpacity * 100);
+    syncRangeTrack(msgBoxOpacityRange, msgBoxOpacityPct);
+    msgBoxOpacityRange.disabled = !msgBoxesEnabled;
+    msgBoxOpacityRow.classList.toggle('is-disabled', !msgBoxesEnabled);
+    msgBoxOpacityValue.textContent = formatPercent(currentConfig.messageBoxOpacity);
 
     const sliderEnabled = currentConfig.effortSlider;
     effortSwitch.classList.toggle('is-on', sliderEnabled);

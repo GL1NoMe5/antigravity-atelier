@@ -30,8 +30,9 @@ const DEFAULT_LEVEL_IDS = Object.freeze(['low', 'medium', 'high', 'xhigh']);
 const VALID_SCENES = new Set(['milkyway', 'underwater', 'beach', 'off']);
 const MAX_DPR = 2;
 const THUMB_HALF_W = 6; // 12px precision crystal thumb -> 0% to 100% full trough travel
-const MAX_PARTICLES = 48;
+const MAX_PARTICLES = 88;
 const IDLE_FPS = 30;
+const COSMOS_IDLE_FPS = 48;
 const BLURRED_FPS = 10;
 const WHITE_RGB = Object.freeze([255, 255, 255]);
 const LIQUID_LINE_LIGHT = Object.freeze([10, 146, 164]);
@@ -368,16 +369,18 @@ export function createEffortSlider({
       });
     }
 
-    // Fine drifting stardust pinpoints carried inside the Codex Ultra ribbon
+    // Fast-gliding comet micro-streaks carried inside the Codex Ultra ribbon
     stars = [];
-    const sCount = clamp(Math.round(trackW / 14), 14, 24);
+    const sCount = clamp(Math.round(trackW / 11), 18, 30);
     for (let i = 0; i < sCount; i += 1) {
       stars.push({
         x: hash(i * 5 + 11) * trackW,
-        y: 0.8 + hash(i * 5 + 12) * Math.max(1.5, trackH - 1.6),
+        y: 0.7 + hash(i * 5 + 12) * Math.max(1.6, trackH - 1.4),
         p: hash(i * 5 + 13) * 6.283,
-        s: 0.55 + hash(i * 5 + 14) * 0.55,
-        warm: hash(i * 5 + 15) > 0.72
+        s: 0.6 + hash(i * 5 + 14) * 0.65,
+        speed: 88 + hash(i * 5 + 16) * 86,
+        tail: 6 + hash(i * 5 + 17) * 10,
+        warm: hash(i * 5 + 15) > 0.70
       });
     }
 
@@ -521,15 +524,21 @@ export function createEffortSlider({
 
   function commit(idx, fromUser) {
     const next = clamp(Math.round(idx), 0, activeLevels.length - 1);
+    const prevShown = shown;
+    const prevCommitted = committed;
     target = next;
     if (shown !== next) {
       shown = next;
       renderDetent(next);
+      triggerPhaseTransition(prevShown, next);
     }
     if (next !== committed) {
       committed = next;
       snapPulse = 1;
       burst(activeLevels[next].key, next);
+      if (prevShown === next && prevCommitted !== next) {
+        triggerPhaseTransition(prevCommitted, next);
+      }
       if (fromUser && typeof onChange === 'function') {
         try { onChange(activeLevels[next].id); } catch { /* host errors must not break slider */ }
       }
@@ -572,9 +581,11 @@ export function createEffortSlider({
     target = clampedP;
     const near = clamp(Math.round(clampedP), 0, activeLevels.length - 1);
     if (near !== shown) {
+      const prevShown = shown;
       shown = near;
       snapPulse = Math.max(snapPulse, 0.55);
       renderDetent(near);
+      triggerPhaseTransition(prevShown, near);
     }
     slider.focus({ preventScroll: true });
     wake();
@@ -590,9 +601,11 @@ export function createEffortSlider({
     target = p;
     const near = clamp(Math.round(p), 0, hi);
     if (near !== shown) {
+      const prevShown = shown;
       shown = near;
       snapPulse = Math.max(snapPulse, 0.60);
       renderDetent(near);
+      triggerPhaseTransition(prevShown, near);
     }
     wake();
   }
@@ -628,15 +641,18 @@ export function createEffortSlider({
 
   /* --------------------------- Particles ---------------------------- */
   const particles = [];
+  const phaseFx = [];
   const vaporChampagneDark = makePuffSprite(64, [252, 218, 174]);
   const vaporCopperDark = makePuffSprite(64, [230, 138, 96]);
   const vaporAmberLight = makePuffSprite(64, [224, 130, 62]);
   const vaporRoseLight = makePuffSprite(64, [196, 86, 54]);
+  const steamDark = makePuffSprite(64, [238, 246, 255]);
+  const steamLight = makePuffSprite(64, [168, 214, 232]);
   const nebulaDarkA = makePuffSprite(128, [122, 108, 246]);
   const nebulaDarkB = makePuffSprite(128, [74, 172, 238]);
   const nebulaLightA = makePuffSprite(128, [96, 72, 216]);
   const nebulaLightB = makePuffSprite(128, [18, 138, 198]);
-  let meteor = null;
+  const comets = [];
 
   let seedCounter = 1;
   const rnd = () => hash(seedCounter++ + ((performance.now() * 1000) | 0));
@@ -646,11 +662,176 @@ export function createEffortSlider({
   }
 
   function spawn(kind, elKey, x, y, extra = {}) {
-    if (particles.length >= MAX_PARTICLES) return;
+    if (particles.length >= MAX_PARTICLES) {
+      // Allow high-priority transition or comet-streak particles to reclaim oldest ambient slot
+      if (extra.transition || kind === 'comet') {
+        const dropIdx = particles.findIndex((item) => !item.transition);
+        if (dropIdx >= 0) particles.splice(dropIdx, 1);
+        else return;
+      } else {
+        return;
+      }
+    }
     particles.push(Object.assign(
-      { kind, el: elKey, x, y, vx: 0, vy: 0, life: 0, max: 1.6, size: 1.2, seed: rnd() * 100 },
+      {
+        kind,
+        el: elKey,
+        x,
+        y,
+        vx: 0,
+        vy: 0,
+        life: 0,
+        max: 1.6,
+        size: 1.2,
+        rot: 0,
+        vrot: 0,
+        tail: 0,
+        transition: false,
+        seed: rnd() * 100
+      },
       extra
     ));
+  }
+
+  function pushPhaseFx(kind, fromIdx, toIdx, maxDur) {
+    if (phaseFx.length >= 4) phaseFx.shift();
+    const xFrom = trackBox.x + detentX(fromIdx, trackBox.w);
+    const xTo = trackBox.x + detentX(toIdx, trackBox.w);
+    const txFrom = detentX(fromIdx, trackW);
+    const txTo = detentX(toIdx, trackW);
+    phaseFx.push({
+      kind,
+      x: xTo,
+      xFrom,
+      tx: txTo,
+      txFrom,
+      dir: toIdx >= fromIdx ? 1 : -1,
+      life: 0,
+      max: maxDur,
+      seed: rnd() * 100
+    });
+  }
+
+  function triggerPhaseTransition(fromIdx, toIdx) {
+    if (reduced() || fromIdx === toIdx) return;
+    const fromMeta = activeLevels[fromIdx];
+    const toMeta = activeLevels[toIdx];
+    if (!fromMeta || !toMeta || fromMeta.key === toMeta.key) return;
+
+    const fromKey = fromMeta.key;
+    const toKey = toMeta.key;
+    const x = trackBox.x + detentX(toIdx, trackBox.w);
+    const xMid = trackBox.x + (detentX(fromIdx, trackBox.w) + detentX(toIdx, trackBox.w)) * 0.5;
+    const y = trackBox.y + trackBox.h / 2;
+
+    // 1. Freezing & Frost-to-Liquid Phase Transition (low <-> medium)
+    if (
+      (fromKey === 'frost' && toKey === 'liquid') ||
+      (fromKey === 'liquid' && toKey === 'frost') ||
+      toKey === 'frost'
+    ) {
+      const freezingIn = toKey === 'frost';
+      pushPhaseFx(freezingIn ? 'freeze' : 'thaw', fromIdx, toIdx, freezingIn ? 0.85 : 0.78);
+
+      if (backdrop && spill > 0.01) {
+        // Crystalline ice shards radiating & crackling across the transition point
+        const shardCount = freezingIn ? 14 : 10;
+        for (let i = 0; i < shardCount; i += 1) {
+          const spread = (i / Math.max(1, shardCount - 1) - 0.5) * Math.PI * 1.35;
+          const speed = freezingIn ? (18 + rnd() * 28) : (22 + rnd() * 34);
+          spawn('shard', 'frost', xMid + (rnd() - 0.5) * 24, y + (rnd() - 0.5) * 4, {
+            vx: Math.sin(spread) * speed * (freezingIn ? 1 : 1.15),
+            vy: -Math.abs(Math.cos(spread)) * speed * 0.55 - (freezingIn ? 4 : 9),
+            rot: rnd() * Math.PI * 2,
+            vrot: (rnd() - 0.5) * 6.5,
+            max: 0.65 + rnd() * 0.42,
+            size: 2.2 + rnd() * 2.1,
+            transition: true
+          });
+        }
+        // Melting frost dissolves into sparkling aqua droplets on low -> medium
+        if (!freezingIn) {
+          for (let i = 0; i < 8; i += 1) {
+            spawn('droplet', 'liquid', x + (rnd() - 0.5) * 26, y + (rnd() - 0.5) * 3, {
+              vx: 10 + rnd() * 22,
+              vy: -(14 + rnd() * 18),
+              max: 0.62 + rnd() * 0.36,
+              size: 1.0 + rnd() * 0.85,
+              transition: true
+            });
+          }
+        }
+      }
+      return;
+    }
+
+    // 2. Evaporation & Condensation Phase Transition (medium <-> high)
+    if (
+      (fromKey === 'liquid' && toKey === 'vapor') ||
+      (fromKey === 'vapor' && toKey === 'liquid') ||
+      (fromKey === 'frost' && toKey === 'vapor')
+    ) {
+      const evaporating = toKey === 'vapor';
+      pushPhaseFx(evaporating ? 'evaporate' : 'condense', fromIdx, toIdx, evaporating ? 0.92 : 0.78);
+
+      if (backdrop && spill > 0.01) {
+        if (evaporating) {
+          // Billowing steam plumes boiling rapidly off the slider surface
+          for (let i = 0; i < 11; i += 1) {
+            const frac = i / 10;
+            const px = trackBox.x + detentX(fromIdx, trackBox.w) * (1 - frac * 0.4) +
+              (detentX(toIdx, trackBox.w) - detentX(fromIdx, trackBox.w)) * frac;
+            spawn('steam', 'vapor', px + (rnd() - 0.5) * 16, y + 1, {
+              vx: (rnd() - 0.5) * 14 + 6,
+              vy: -(18 + rnd() * 20),
+              max: 0.85 + rnd() * 0.48,
+              size: 5.5 + rnd() * 3.8,
+              transition: true
+            });
+          }
+          // Glowing thermal vapor sparks rising sharply
+          for (let i = 0; i < 8; i += 1) {
+            spawn('ember', 'vapor', xMid + (rnd() - 0.5) * 34, y, {
+              vx: (rnd() - 0.5) * 16,
+              vy: -(20 + rnd() * 24),
+              max: 0.68 + rnd() * 0.42,
+              size: 0.85 + rnd() * 0.65,
+              transition: true
+            });
+          }
+        } else {
+          // Cooling vapor condenses back into falling sapphire-aqua droplets
+          for (let i = 0; i < 10; i += 1) {
+            spawn('droplet', 'liquid', xMid + (rnd() - 0.5) * 30, y - 6 - rnd() * 14, {
+              vx: -(6 + rnd() * 14),
+              vy: 8 + rnd() * 14,
+              max: 0.58 + rnd() * 0.34,
+              size: 1.0 + rnd() * 0.85,
+              transition: true
+            });
+          }
+        }
+      }
+      return;
+    }
+
+    // 3. Comet Ignition Transition (-> xhigh)
+    if (toKey === 'cosmos') {
+      pushPhaseFx('comet-ignite', fromIdx, toIdx, 0.74);
+      if (backdrop && spill > 0.01) {
+        for (let i = 0; i < 14; i += 1) {
+          const speed = 78 + rnd() * 98;
+          spawn('comet', 'cosmos', x + (rnd() - 0.5) * 10, y + (rnd() - 0.5) * 8, {
+            vx: -speed,
+            vy: (rnd() - 0.5) * 26 - 4,
+            max: 0.34 + rnd() * 0.28,
+            size: 1.15 + rnd() * 0.85,
+            tail: 16 + rnd() * 20,
+            transition: true
+          });
+        }
+      }
+    }
   }
 
   function burst(elKey, idx) {
@@ -694,14 +875,16 @@ export function createEffortSlider({
         });
       }
     } else {
-      for (let i = 0; i < 8; i += 1) {
-        const a = rnd() * Math.PI * 2;
-        const s = 5 + rnd() * 14;
-        spawn('dust', 'cosmos', x + (rnd() - 0.5) * 8, y + (rnd() - 0.5) * 4, {
-          vx: Math.cos(a) * s,
-          vy: Math.sin(a) * s * 0.55 - 3,
-          max: 1.0 + rnd() * 0.85,
-          size: 0.65 + rnd() * 0.55
+      // Comet-tail stardust streak burst on Extra High snap
+      for (let i = 0; i < 10; i += 1) {
+        const speed = 64 + rnd() * 88;
+        spawn('comet', 'cosmos', x + (rnd() - 0.5) * 10, y + (rnd() - 0.5) * 6, {
+          vx: -speed,
+          vy: (rnd() - 0.5) * 20 - 3,
+          max: 0.36 + rnd() * 0.28,
+          size: 1.0 + rnd() * 0.75,
+          tail: 14 + rnd() * 18,
+          transition: true
         });
       }
     }
@@ -746,31 +929,54 @@ export function createEffortSlider({
         size: 0.60 + rnd() * 0.35
       });
     }
-    if (w.cosmos > 0.15 && rnd() < k * 3.2 * w.cosmos) {
-      spawn('dust', 'cosmos', x0 + rnd() * span, y + (rnd() - 0.5) * 8, {
-        vy: -(3.0 + rnd() * 5.2),
-        vx: (rnd() - 0.5) * 3.8,
-        max: 1.4 + rnd() * 0.95,
-        size: 0.55 + rnd() * 0.55
-      });
+    if (w.cosmos > 0.15) {
+      // High-velocity comet streaks streaming off the thumb & luminous ribbon
+      const dragBoost = dragging ? 1.75 : 1;
+      const tailDir = Math.abs(vel) > 0.35 ? -Math.sign(vel) : -1;
+      if (rnd() < k * 13.5 * w.cosmos * dragBoost) {
+        const fromThumb = rnd() < 0.68;
+        const sx = fromThumb ? fillEnd + (rnd() - 0.5) * 10 : x0 + rnd() * span;
+        const sy = y + (rnd() - 0.5) * (fromThumb ? 10 : 14);
+        const speed = 74 + rnd() * 96 + Math.min(80, Math.abs(vel) * 18);
+        spawn('comet', 'cosmos', sx, sy, {
+          vx: tailDir * speed,
+          vy: (rnd() - 0.5) * 16 - 2.5,
+          max: 0.28 + rnd() * 0.26,
+          size: 0.95 + rnd() * 0.70,
+          tail: 14 + rnd() * 20
+        });
+      }
+      if (rnd() < k * 5.2 * w.cosmos) {
+        spawn('dust', 'cosmos', x0 + rnd() * span, y + (rnd() - 0.5) * 10, {
+          vx: -(24 + rnd() * 34),
+          vy: -(4.0 + rnd() * 7.5),
+          max: 0.85 + rnd() * 0.65,
+          size: 0.65 + rnd() * 0.55
+        });
+      }
     }
-    if (w.cosmos > 0.65 && !meteor && panelW > 80 && rnd() < dt * 0.085) {
-      meteor = {
-        x: trackBox.x + trackBox.w * (0.18 + rnd() * 0.62),
-        y: Math.max(8, trackBox.y - 12 - rnd() * 18),
+    if (w.cosmos > 0.55 && comets.length < 3 && panelW > 80 && rnd() < dt * 1.65) {
+      const leftToRight = rnd() > 0.22;
+      comets.push({
+        x: leftToRight ? trackBox.x + trackBox.w * (0.04 + rnd() * 0.28) : trackBox.x + trackBox.w * (0.72 + rnd() * 0.24),
+        y: Math.max(8, trackBox.y - 4 - rnd() * 24),
         life: 0,
-        max: 0.78,
-        dir: rnd() > 0.5 ? 1 : -1
-      };
+        max: 0.38 + rnd() * 0.20,
+        dir: leftToRight ? 1 : -1,
+        span: 108 + rnd() * 68,
+        tail: 34 + rnd() * 22,
+        slope: (rnd() - 0.35) * 14,
+        hue: rnd()
+      });
     }
   }
 
   function stepParticles(dt, t, w) {
     for (let i = particles.length - 1; i >= 0; i -= 1) {
       const p = particles[i];
-      // Rapidly fade particles from inactive elements so transitions stay pristine
+      // Rapidly fade inactive ambient particles while allowing phase-transition bursts to complete cleanly
       const activeWeight = w[p.el] || 0;
-      const decayMult = activeWeight < 0.08 ? 4.5 : 1;
+      const decayMult = !p.transition && activeWeight < 0.08 ? 4.5 : 1;
       p.life += dt * decayMult;
       if (p.life >= p.max) {
         particles.splice(i, 1);
@@ -780,6 +986,21 @@ export function createEffortSlider({
         p.vx += Math.sin(t * 1.1 + p.y * 0.055 + p.seed) * 7.5 * dt;
         p.vx *= 0.96;
         p.size += dt * 6.2;
+      } else if (p.kind === 'steam') {
+        p.vx += Math.sin(t * 3.4 + p.y * 0.08 + p.seed) * 14 * dt;
+        p.vx *= 0.95;
+        p.vy *= 0.975;
+        p.size += dt * 13.5;
+      } else if (p.kind === 'shard') {
+        p.vx *= 0.94;
+        p.vy += 26 * dt;
+        p.rot += p.vrot * dt;
+      } else if (p.kind === 'droplet') {
+        p.vx *= 0.95;
+        p.vy += 46 * dt;
+      } else if (p.kind === 'comet') {
+        p.vx *= 0.985;
+        p.vy *= 0.97;
       } else if (p.kind === 'bubble') {
         p.x += Math.sin(t * 3.6 + p.seed) * 3.4 * dt;
       } else if (p.kind === 'ember') {
@@ -792,16 +1013,26 @@ export function createEffortSlider({
       p.x += p.vx * dt;
       p.y += p.vy * dt;
     }
-    if (meteor) {
+    for (let i = phaseFx.length - 1; i >= 0; i -= 1) {
+      const fx = phaseFx[i];
+      fx.life += dt;
+      if (fx.life >= fx.max) {
+        phaseFx.splice(i, 1);
+      }
+    }
+    for (let i = comets.length - 1; i >= 0; i -= 1) {
+      const c = comets[i];
       const decayMult = w.cosmos < 0.08 ? 4.5 : 1;
-      meteor.life += dt * decayMult;
-      if (meteor.life >= meteor.max) meteor = null;
+      c.life += dt * decayMult;
+      if (c.life >= c.max) {
+        comets.splice(i, 1);
+      }
     }
   }
 
   function mixInk(w, t = 0, isLight = false) {
     const base = isLight ? INK_LIGHT : INK_DARK;
-    const cosmosRgb = reduced() ? base.cosmos : sampleUltraColor(t * 0.16 + 0.15, isLight, cosmosInkBuf);
+    const cosmosRgb = reduced() ? base.cosmos : sampleUltraColor(t * 0.44 + 0.15, isLight, cosmosInkBuf);
     const wf = w.frost;
     const wl = w.liquid;
     const wv = w.vapor;
@@ -1036,12 +1267,12 @@ export function createEffortSlider({
       tctx.fillRect(0, 0, fx, H);
     }
 
-    // 4. Extra High — Cosmos (Codex Ultra): haute-horology sapphire/opal chromatic glass
+    // 4. Extra High — Cosmos (Codex Ultra): accelerated comet-trail sapphire/opal chromatic glass
     if (w.cosmos > 0.01) {
       tctx.globalAlpha = w.cosmos;
       const stops = isLight ? ULTRA_STOPS_LIGHT : ULTRA_STOPS_DARK;
-      const period = Math.max(W * 1.25, 220);
-      const shift = reduced() ? 0 : ((t * 62) % period);
+      const period = Math.max(W * 1.15, 200);
+      const shift = reduced() ? 0 : ((t * 195) % period);
       const g = tctx.createLinearGradient(shift - period, 0, shift + period, 0);
       const stopCount = stops.length;
       const fillAlpha = isLight ? 0.96 : 0.95;
@@ -1055,44 +1286,107 @@ export function createEffortSlider({
       tctx.fillStyle = g;
       tctx.fillRect(0, 0, fx, H);
 
-      // Travelling pearlescent specular wave across the opal ribbon
+      // High-speed comet specular wave racing across the opal ribbon toward the thumb
       if (!reduced()) {
-        const sweepU = ((t * 0.42) % 1.48) - 0.24;
-        const pulseX = sweepU * Math.max(fx, 1);
-        const pulseHalf = Math.max(36, W * 0.18);
-        const pulse = tctx.createLinearGradient(pulseX - pulseHalf, 0, pulseX + pulseHalf, 0);
-        pulse.addColorStop(0, 'rgba(255, 255, 255, 0)');
-        pulse.addColorStop(0.35, isLight ? 'rgba(232, 246, 255, 0.20)' : 'rgba(220, 244, 255, 0.20)');
-        pulse.addColorStop(0.5, isLight ? 'rgba(255, 255, 255, 0.44)' : 'rgba(255, 255, 255, 0.48)');
-        pulse.addColorStop(0.65, isLight ? 'rgba(255, 236, 250, 0.18)' : 'rgba(252, 232, 248, 0.20)');
-        pulse.addColorStop(1, 'rgba(255, 255, 255, 0)');
-        tctx.fillStyle = pulse;
+        const sweepU = ((t * 1.28) % 1.38) - 0.22;
+        const headX = sweepU * Math.max(fx, 1);
+        const tailLen = Math.max(54, W * 0.28);
+        const cometGrad = tctx.createLinearGradient(headX - tailLen, 0, headX + 12, 0);
+        cometGrad.addColorStop(0, 'rgba(255, 255, 255, 0)');
+        cometGrad.addColorStop(0.55, isLight ? 'rgba(186, 226, 255, 0.24)' : 'rgba(196, 234, 255, 0.26)');
+        cometGrad.addColorStop(0.84, isLight ? 'rgba(255, 255, 255, 0.62)' : 'rgba(255, 255, 255, 0.68)');
+        cometGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+        tctx.fillStyle = cometGrad;
         tctx.fillRect(0, 0, fx, H);
 
-        // Delicate counter-harmonic pearlescent reflection
-        const counterU = 1.18 - ((t * 0.25 + 0.5) % 1.38);
-        const cx = counterU * Math.max(fx, 1);
-        const cHalf = Math.max(22, W * 0.11);
-        const counter = tctx.createLinearGradient(cx - cHalf, 0, cx + cHalf, 0);
-        counter.addColorStop(0, 'rgba(255, 255, 255, 0)');
-        counter.addColorStop(0.5, isLight ? 'rgba(255, 255, 255, 0.20)' : 'rgba(255, 255, 255, 0.18)');
-        counter.addColorStop(1, 'rgba(255, 255, 255, 0)');
-        tctx.fillStyle = counter;
+        // Secondary trailing harmonic shimmer
+        const sweep2U = ((t * 0.86 + 0.52) % 1.36) - 0.18;
+        const head2X = sweep2U * Math.max(fx, 1);
+        const tail2Len = Math.max(36, W * 0.18);
+        const comet2 = tctx.createLinearGradient(head2X - tail2Len, 0, head2X + 8, 0);
+        comet2.addColorStop(0, 'rgba(255, 255, 255, 0)');
+        comet2.addColorStop(0.76, isLight ? 'rgba(255, 240, 252, 0.34)' : 'rgba(248, 232, 255, 0.36)');
+        comet2.addColorStop(1, 'rgba(255, 255, 255, 0)');
+        tctx.fillStyle = comet2;
         tctx.fillRect(0, 0, fx, H);
       }
 
-      // Fine stardust pinpoints gliding along the opal glass stream
+      // Fast tapered comet micro-streaks zipping along the opal glass stream
       const spanW = Math.max(W, 1);
       for (const s of stars) {
-        const sx = reduced() ? s.x : ((s.x + t * 14) % spanW);
+        const sx = reduced() ? s.x : ((s.x + t * s.speed) % spanW);
         if (sx > fx) continue;
         const a = reduced()
           ? 0.45
-          : 0.24 + 0.68 * Math.pow(0.5 + 0.5 * Math.sin(t * 2.4 + s.p), 3);
-        tctx.fillStyle = s.warm
-          ? `rgba(255, 244, 216, ${(a * (isLight ? 0.88 : 0.92)).toFixed(3)})`
-          : `rgba(255, 255, 255, ${(a * (isLight ? 0.92 : 0.95)).toFixed(3)})`;
-        tctx.fillRect(sx, s.y, s.s, s.s);
+          : 0.36 + 0.64 * Math.pow(0.5 + 0.5 * Math.sin(t * 5.2 + s.p), 2);
+        if (reduced()) {
+          tctx.fillStyle = `rgba(255, 255, 255, ${(a * 0.85).toFixed(3)})`;
+          tctx.fillRect(sx, s.y, s.s, s.s);
+        } else {
+          const tailX = Math.max(0, sx - s.tail);
+          const sg = tctx.createLinearGradient(tailX, s.y, sx, s.y);
+          sg.addColorStop(0, 'rgba(255, 255, 255, 0)');
+          sg.addColorStop(1, s.warm
+            ? `rgba(255, 244, 216, ${(a * (isLight ? 0.90 : 0.96)).toFixed(3)})`
+            : `rgba(255, 255, 255, ${(a * (isLight ? 0.92 : 0.98)).toFixed(3)})`);
+          tctx.strokeStyle = sg;
+          tctx.lineWidth = Math.max(0.75, s.s);
+          tctx.beginPath();
+          tctx.moveTo(tailX, s.y);
+          tctx.lineTo(sx, s.y);
+          tctx.stroke();
+        }
+      }
+
+      // Intense comet wake immediately behind the thumb
+      if (!reduced()) {
+        const wakeLen = clamp(42 + Math.abs(vel) * 14, 42, 92);
+        const wakeStart = Math.max(0, fx - wakeLen);
+        const wake = tctx.createLinearGradient(wakeStart, 0, fx, 0);
+        wake.addColorStop(0, 'rgba(255, 255, 255, 0)');
+        wake.addColorStop(0.65, isLight ? 'rgba(180, 224, 255, 0.28)' : 'rgba(202, 236, 255, 0.34)');
+        wake.addColorStop(1, isLight ? 'rgba(255, 255, 255, 0.68)' : 'rgba(255, 255, 255, 0.78)');
+        tctx.fillStyle = wake;
+        tctx.fillRect(wakeStart, 0, fx - wakeStart, H);
+      }
+    }
+
+    // Phase-transition track wavefronts (freezing frost front, evaporation boil, comet shockwave)
+    if (!reduced() && phaseFx.length > 0) {
+      for (const fxWave of phaseFx) {
+        const u = clamp(fxWave.life / fxWave.max, 0, 1);
+        const fade = Math.sin(Math.PI * u);
+        if (fxWave.kind === 'freeze' || fxWave.kind === 'thaw') {
+          const r = 14 + u * Math.max(72, W * 0.42);
+          const cx = fxWave.tx;
+          const fg = tctx.createRadialGradient(cx, H * 0.5, 0, cx, H * 0.5, r);
+          fg.addColorStop(0, isLight
+            ? `rgba(196, 240, 255, ${(0.58 * fade).toFixed(3)})`
+            : `rgba(226, 248, 255, ${(0.68 * fade).toFixed(3)})`);
+          fg.addColorStop(0.55, isLight
+            ? `rgba(38, 160, 218, ${(0.34 * fade).toFixed(3)})`
+            : `rgba(148, 216, 255, ${(0.36 * fade).toFixed(3)})`);
+          fg.addColorStop(1, 'rgba(180, 236, 255, 0)');
+          tctx.fillStyle = fg;
+          tctx.fillRect(Math.max(0, cx - r), 0, Math.min(W, r * 2), H);
+        } else if (fxWave.kind === 'evaporate') {
+          const sweepX = fxWave.txFrom + (fxWave.tx - fxWave.txFrom) * smooth(u);
+          const eg = tctx.createRadialGradient(sweepX, H * 0.5, 0, sweepX, H * 0.5, 48 + u * 44);
+          eg.addColorStop(0, `rgba(255, 242, 210, ${(0.64 * fade).toFixed(3)})`);
+          eg.addColorStop(0.5, `rgba(248, 168, 96, ${(0.36 * fade).toFixed(3)})`);
+          eg.addColorStop(1, 'rgba(248, 168, 96, 0)');
+          tctx.fillStyle = eg;
+          tctx.fillRect(0, 0, W, H);
+        } else if (fxWave.kind === 'comet-ignite') {
+          const headX = fxWave.txFrom + (fxWave.tx - fxWave.txFrom) * smooth(Math.min(1, u * 1.4));
+          const tailStart = Math.max(0, headX - (70 + u * 60));
+          const ig = tctx.createLinearGradient(tailStart, 0, headX + 10, 0);
+          ig.addColorStop(0, 'rgba(255, 255, 255, 0)');
+          ig.addColorStop(0.65, `rgba(180, 220, 255, ${(0.45 * fade).toFixed(3)})`);
+          ig.addColorStop(1, `rgba(255, 255, 255, ${(0.88 * fade).toFixed(3)})`);
+          tctx.fillStyle = ig;
+          tctx.fillRect(tailStart, 0, Math.max(1, headX + 10 - tailStart), H);
+        }
       }
     }
 
@@ -1264,14 +1558,14 @@ export function createEffortSlider({
       ctx.fillRect(0, panelH - horizonH, panelW, horizonH);
     }
 
-    // 6. Cosmos (Codex Ultra) — soft radial opal/sapphire pools + fine stardust (zero hard boxes!)
+    // 6. Cosmos (Codex Ultra) — briskly flowing opal pools, stardust & blazing comet tails
     if (w.cosmos > 0.02) {
       const a = w.cosmos * spill;
-      const phase = reduced() ? 0 : (t * 0.16);
+      const phase = reduced() ? 0 : (t * 0.44);
       const auraL = sampleUltraColor(phase, isLight, auraLBuf);
       const auraM = sampleUltraColor(phase + 0.30, isLight, auraMBuf);
       const auraR = sampleUltraColor(phase + 0.62, isLight, auraRBuf);
-      const basePeak = (isLight ? 0.145 : 0.165) * a;
+      const basePeak = (isLight ? 0.155 : 0.175) * a;
       const sideR = Math.max(54, trackBox.w * 0.34);
       const midR = Math.max(62, trackBox.w * 0.40);
 
@@ -1280,12 +1574,30 @@ export function createEffortSlider({
       drawOpalPool(ctx, trackBox.x + trackBox.w * 0.52, cy, auraM, midR, basePeak);
       drawOpalPool(ctx, trackBox.x + trackBox.w * 0.80, cy, auraR, sideR, basePeak * 0.88);
 
+      // Luminous comet wake streaming back behind the thumb inside the effort zone
+      if (!reduced()) {
+        const wakeLen = Math.max(76, trackBox.w * 0.42);
+        const wakeGrad = ctx.createLinearGradient(kx - wakeLen, cy, kx + 4, cy);
+        wakeGrad.addColorStop(0, rgba(auraL, 0));
+        wakeGrad.addColorStop(0.55, rgba(auraM, (isLight ? 0.16 : 0.20) * a));
+        wakeGrad.addColorStop(0.88, rgba(WHITE_RGB, (isLight ? 0.22 : 0.28) * a));
+        wakeGrad.addColorStop(1, rgba(WHITE_RGB, 0));
+        ctx.fillStyle = wakeGrad;
+        ctx.beginPath();
+        ctx.moveTo(kx + 4, cy - 2);
+        ctx.lineTo(kx - wakeLen, cy - 11);
+        ctx.lineTo(kx - wakeLen, cy + 11);
+        ctx.lineTo(kx + 4, cy + 2);
+        ctx.closePath();
+        ctx.fill();
+      }
+
       // Soft lower opal nebula cushions tightly anchored in the effort zone
       const nebA = isLight ? nebulaLightA : nebulaDarkA;
       const nebB = isLight ? nebulaLightB : nebulaDarkB;
       ctx.globalAlpha = a * (isLight ? 0.10 : 0.22);
-      const driftX = reduced() ? 0 : Math.sin(t * 0.15) * 16;
-      const driftX2 = reduced() ? 0 : Math.cos(t * 0.13) * 16;
+      const driftX = reduced() ? 0 : Math.sin(t * 0.42) * 20;
+      const driftX2 = reduced() ? 0 : Math.cos(t * 0.36) * 20;
       if (nebA) ctx.drawImage(nebA, panelW * 0.16 + driftX - 86, cy - 42, 172, 118);
       if (nebB) ctx.drawImage(nebB, panelW * 0.62 + driftX2 - 82, cy - 36, 164, 112);
       ctx.globalAlpha = 1;
@@ -1294,39 +1606,112 @@ export function createEffortSlider({
       for (const s of panelStars) {
         const tw = reduced()
           ? 0.55
-          : 0.26 + 0.74 * Math.pow(0.5 + 0.5 * Math.sin(t * s.sp + s.p), 2);
+          : 0.26 + 0.74 * Math.pow(0.5 + 0.5 * Math.sin(t * s.sp * 2.2 + s.p), 2);
         if (isLight) {
           const colS = sampleUltraColor(phase + s.opal, true, starColBuf);
-          ctx.fillStyle = rgba(colS, tw * a * 0.52);
+          ctx.fillStyle = rgba(colS, tw * a * 0.56);
         } else {
-          ctx.fillStyle = `rgba(238, 240, 255, ${(tw * a * 0.68).toFixed(3)})`;
+          ctx.fillStyle = `rgba(238, 240, 255, ${(tw * a * 0.74).toFixed(3)})`;
         }
         ctx.fillRect(s.x, s.y, s.s, s.s);
       }
 
-      // Rare whisper-delicate opalescent shooting glint inside the effort band
-      if (meteor) {
-        const u = meteor.life / meteor.max;
-        const mx = meteor.x + meteor.dir * u * 78;
-        const my = meteor.y + u * 16;
+      // Fast blazing comets streaking across the effort horizon
+      for (const c of comets) {
+        const u = clamp(c.life / c.max, 0, 1);
+        const mx = c.x + c.dir * u * c.span;
+        const my = c.y + u * c.slope;
         const fade = Math.sin(Math.PI * u) * a;
-        const tail = ctx.createLinearGradient(mx, my, mx - meteor.dir * 32, my - 7);
-        tail.addColorStop(0, isLight
-          ? `rgba(92, 70, 214, ${(0.58 * fade).toFixed(3)})`
-          : `rgba(248, 250, 255, ${(0.76 * fade).toFixed(3)})`);
-        tail.addColorStop(1, 'rgba(255, 255, 255, 0)');
-        ctx.strokeStyle = tail;
-        ctx.lineWidth = 0.9;
+        const tx = mx - c.dir * c.tail;
+        const ty = my - (c.slope / Math.max(1, c.span)) * c.tail;
+        const colC = sampleUltraColor(phase + c.hue, isLight, starColBuf);
+        const tailGrad = ctx.createLinearGradient(mx, my, tx, ty);
+        tailGrad.addColorStop(0, isLight
+          ? `rgba(255, 255, 255, ${(0.88 * fade).toFixed(3)})`
+          : `rgba(255, 255, 255, ${(0.95 * fade).toFixed(3)})`);
+        tailGrad.addColorStop(0.28, rgba(colC, (isLight ? 0.68 : 0.76) * fade));
+        tailGrad.addColorStop(1, rgba(colC, 0));
+        ctx.strokeStyle = tailGrad;
+        ctx.lineWidth = 1.45;
+        ctx.lineCap = 'round';
         ctx.beginPath();
         ctx.moveTo(mx, my);
-        ctx.lineTo(mx - meteor.dir * 32, my - 7);
+        ctx.lineTo(tx, ty);
         ctx.stroke();
+
+        // Crisp luminous comet core head
+        ctx.fillStyle = `rgba(255, 255, 255, ${(0.95 * fade).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(mx, my, 1.35, 0, Math.PI * 2);
+        ctx.fill();
       }
     }
 
-    // 7. Particles — cleanly cross-faded by active element weight
+    // 6b. Phase-Transition Backdrop Waveforms (ice crystal dendrites, rising steam wave, comet shockwave)
+    if (!reduced() && phaseFx.length > 0) {
+      for (const fxWave of phaseFx) {
+        const u = clamp(fxWave.life / fxWave.max, 0, 1);
+        const fade = Math.sin(Math.PI * u) * spill;
+        if (fxWave.kind === 'freeze' || fxWave.kind === 'thaw') {
+          // 6-ray crystalline frost star & freezing ring expanding from the transition point
+          const radius = 10 + smooth(u) * (fxWave.kind === 'freeze' ? 38 : 32);
+          ctx.save();
+          ctx.translate(fxWave.x, cy);
+          ctx.strokeStyle = isLight
+            ? `rgba(14, 134, 198, ${(0.48 * fade).toFixed(3)})`
+            : `rgba(212, 244, 255, ${(0.56 * fade).toFixed(3)})`;
+          ctx.lineWidth = 1.1;
+          ctx.beginPath();
+          ctx.ellipse(0, 0, radius, radius * 0.42, 0, 0, Math.PI * 2);
+          ctx.stroke();
+
+          // Delicate 6-point ice crystal dendrites around thumb
+          const rayLen = 8 + smooth(u) * 18;
+          ctx.lineWidth = 0.9;
+          for (let r = 0; r < 6; r += 1) {
+            const ang = (r * Math.PI) / 3 + fxWave.seed * 0.05;
+            const ex = Math.cos(ang) * rayLen;
+            const ey = Math.sin(ang) * rayLen * 0.65;
+            ctx.beginPath();
+            ctx.moveTo(0, 0);
+            ctx.lineTo(ex, ey);
+            // Tiny crystalline side barb
+            const bx = ex * 0.62;
+            const by = ey * 0.62;
+            ctx.moveTo(bx, by);
+            ctx.lineTo(bx + Math.cos(ang + 0.65) * 4.5, by + Math.sin(ang + 0.65) * 3.2);
+            ctx.moveTo(bx, by);
+            ctx.lineTo(bx + Math.cos(ang - 0.65) * 4.5, by + Math.sin(ang - 0.65) * 3.2);
+            ctx.stroke();
+          }
+          ctx.restore();
+        } else if (fxWave.kind === 'evaporate') {
+          // Warm rising heat-vapor shimmer ring lifting upward off the track
+          const liftY = cy - smooth(u) * 24;
+          const r = 18 + smooth(u) * 34;
+          ctx.strokeStyle = isLight
+            ? `rgba(216, 114, 54, ${(0.34 * fade).toFixed(3)})`
+            : `rgba(255, 224, 178, ${(0.40 * fade).toFixed(3)})`;
+          ctx.lineWidth = 1.25;
+          ctx.beginPath();
+          ctx.ellipse(fxWave.x, liftY, r, r * 0.28, 0, Math.PI, Math.PI * 2);
+          ctx.stroke();
+        } else if (fxWave.kind === 'comet-ignite') {
+          // Prismatic warp arc & shockwave burst on entering Extra High
+          const r = 12 + smooth(u) * 46;
+          const colIgn = sampleUltraColor(t * 0.5 + 0.2, isLight, starColBuf);
+          ctx.strokeStyle = rgba(colIgn, 0.58 * fade);
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.ellipse(fxWave.x, cy, r, r * 0.36, 0, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      }
+    }
+
+    // 7. Particles — cleanly cross-faded by active element weight (transition particles always complete their arc)
     for (const p of particles) {
-      const elWeight = w[p.el] || 0;
+      const elWeight = p.transition ? 1 : (w[p.el] || 0);
       if (elWeight < 0.03) continue;
       const u = clamp(p.life / p.max, 0, 1);
       const env = Math.sin(Math.PI * u) * smooth(elWeight);
@@ -1344,6 +1729,76 @@ export function createEffortSlider({
         ctx.lineTo(p.x, p.y + r);
         ctx.lineTo(p.x - r * 0.62, p.y);
         ctx.closePath();
+        ctx.fill();
+      } else if (p.kind === 'shard') {
+        // Sharp rotating crystalline ice-shard splinter for Freezing/Thaw transitions
+        const r = p.size;
+        const alpha = env * (isLight ? 0.78 : 0.86) * spill;
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rot);
+        ctx.fillStyle = isLight
+          ? `rgba(18, 136, 202, ${alpha.toFixed(3)})`
+          : `rgba(218, 246, 255, ${alpha.toFixed(3)})`;
+        ctx.beginPath();
+        ctx.moveTo(0, -r * 1.45);
+        ctx.lineTo(r * 0.48, 0);
+        ctx.lineTo(0, r * 1.45);
+        ctx.lineTo(-r * 0.48, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = `rgba(255, 255, 255, ${(alpha * 0.8).toFixed(3)})`;
+        ctx.lineWidth = 0.65;
+        ctx.stroke();
+        ctx.restore();
+      } else if (p.kind === 'droplet') {
+        // Sparkling sapphire-aqua splash pearl for Thaw / Condensation transitions
+        const alpha = env * (isLight ? 0.76 : 0.80) * spill;
+        ctx.fillStyle = isLight
+          ? `rgba(12, 152, 168, ${alpha.toFixed(3)})`
+          : `rgba(146, 248, 242, ${alpha.toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = `rgba(255, 255, 255, ${(alpha * 0.9).toFixed(3)})`;
+        ctx.fillRect(p.x - p.size * 0.35, p.y - p.size * 0.35, 0.7, 0.7);
+      } else if (p.kind === 'steam') {
+        // Rising billowing evaporation plume (cool mist core + warm amber glow edge)
+        const s = p.size;
+        const sSprite = isLight ? steamLight : steamDark;
+        const warmSprite = isLight ? vaporAmberLight : vaporChampagneDark;
+        const wSpan = s * 2.1;
+        const hSpan = s * 1.65;
+        ctx.globalAlpha = env * (isLight ? 0.18 : 0.20) * spill;
+        if (sSprite) ctx.drawImage(sSprite, p.x - wSpan * 0.5, p.y - hSpan * 0.5, wSpan, hSpan);
+        ctx.globalAlpha = env * (isLight ? 0.14 : 0.16) * spill * (1 - u * 0.5);
+        if (warmSprite) ctx.drawImage(warmSprite, p.x - wSpan * 0.42, p.y - hSpan * 0.42, wSpan * 0.84, hSpan * 0.84);
+        ctx.globalAlpha = 1;
+      } else if (p.kind === 'comet') {
+        // High-speed tapered comet streak trailing along its exact velocity vector
+        const speed = Math.hypot(p.vx, p.vy) || 1;
+        const nx = p.vx / speed;
+        const ny = p.vy / speed;
+        const tailLen = p.tail * (0.55 + 0.45 * (1 - u));
+        const tx = p.x - nx * tailLen;
+        const ty = p.y - ny * tailLen;
+        const cometCol = sampleUltraColor(t * 0.46 + p.seed * 0.015, isLight, dustColBuf);
+        const alpha = env * spill;
+        const cg = ctx.createLinearGradient(p.x, p.y, tx, ty);
+        cg.addColorStop(0, `rgba(255, 255, 255, ${(alpha * 0.96).toFixed(3)})`);
+        cg.addColorStop(0.32, rgba(cometCol, alpha * (isLight ? 0.78 : 0.88)));
+        cg.addColorStop(1, rgba(cometCol, 0));
+        ctx.strokeStyle = cg;
+        ctx.lineWidth = Math.max(0.85, p.size * (1 - u * 0.35));
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(tx, ty);
+        ctx.stroke();
+
+        ctx.fillStyle = `rgba(255, 255, 255, ${(alpha * 0.95).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, Math.max(0.65, p.size * 0.65), 0, Math.PI * 2);
         ctx.fill();
       } else if (p.kind === 'bubble') {
         // Delicate sapphire-aqua micro-bubble with tiny specular catchlight
@@ -1514,13 +1969,16 @@ export function createEffortSlider({
     const isRed = reduced();
     const activeMotion =
       dragging ||
+      phaseFx.length > 0 ||
       Math.abs(target - pos) > 0.0005 ||
       Math.abs(vel) > 0.002 ||
       snapPulse > 0.002;
 
-    // 60 FPS during active drag/spring glide, smooth 30 FPS idle ambient (10 FPS unfocused), 0 FPS hidden/reduced
+    // 60 FPS during active drag/transitions, 48 FPS comet-smooth on xhigh, 30 FPS idle (10 FPS unfocused), 0 FPS hidden/reduced
     if (!activeMotion && !isRed && !forcePaint && last) {
-      const minInterval = 1000 / (windowFocused ? IDLE_FPS : BLURRED_FPS);
+      const isCosmosActive = activeLevels[committed]?.key === 'cosmos';
+      const targetIdleFps = windowFocused ? (isCosmosActive ? COSMOS_IDLE_FPS : IDLE_FPS) : BLURRED_FPS;
+      const minInterval = 1000 / targetIdleFps;
       if ((now - last) < (minInterval - 2)) {
         raf = window.requestAnimationFrame(frame);
         return;
@@ -1547,7 +2005,7 @@ export function createEffortSlider({
     const isLight = isLightScene();
     const w = weightsFor(pos);
     if (w.cosmos > 0.35 && !isRed) {
-      const liveInk = sampleUltraColor(simT * 0.16 + 0.15, isLight, liveInkBuf);
+      const liveInk = sampleUltraColor(simT * 0.44 + 0.15, isLight, liveInkBuf);
       const nextInk = `${liveInk[0]}, ${liveInk[1]}, ${liveInk[2]}`;
       if (nextInk !== lastInkProp) {
         section.style.setProperty('--ink', nextInk);
@@ -1694,7 +2152,8 @@ export function createEffortSlider({
       const nextElKey = activeLevels[nextIdx]?.key;
       if (prevElKey && nextElKey && prevElKey !== nextElKey) {
         particles.length = 0;
-        meteor = null;
+        phaseFx.length = 0;
+        comets.length = 0;
       }
       committed = nextIdx;
       shown = nextIdx;
@@ -1733,7 +2192,8 @@ export function createEffortSlider({
         vel = 0;
         snapPulse = 0;
         particles.length = 0;
-        meteor = null;
+        phaseFx.length = 0;
+        comets.length = 0;
       }
       wake();
     },
@@ -1778,7 +2238,8 @@ export function createEffortSlider({
       section.remove();
       if (addedRelative && panelEl) panelEl.style.position = '';
       particles.length = 0;
-      meteor = null;
+      phaseFx.length = 0;
+      comets.length = 0;
     }
   };
 }

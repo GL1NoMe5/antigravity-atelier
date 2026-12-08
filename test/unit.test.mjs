@@ -78,6 +78,7 @@ test('schema v4: DEFAULT_CONFIG is scene-driven (no palette or mode keys) and VA
   assert.equal(DEFAULT_CONFIG.asciiScene, 'milkyway');
   assert.equal(DEFAULT_CONFIG.asciiOpacity, 0.9);
   assert.equal(DEFAULT_CONFIG.messageBoxes, true);
+  assert.equal(DEFAULT_CONFIG.messageBoxOpacity, 0.5);
   assert.equal(DEFAULT_CONFIG.effortSlider, true);
   assert.equal(DEFAULT_CONFIG.effortSpill, 0.85);
   assert.equal(DEFAULT_CONFIG.effortLevel, 'high');
@@ -117,6 +118,7 @@ test('schema v4: sanitizeConfig clamps numbers, strips legacy palette/mode clean
     asciiScene: 'matrix',
     asciiOpacity: 2.75,
     messageBoxes: 'nope',
+    messageBoxOpacity: -0.25,
     effortSlider: 'yes',
     effortSpill: -0.4,
     effortLevel: 'ultra',
@@ -129,6 +131,7 @@ test('schema v4: sanitizeConfig clamps numbers, strips legacy palette/mode clean
     asciiScene: 'milkyway',
     asciiOpacity: 1,
     messageBoxes: true,
+    messageBoxOpacity: 0,
     effortSlider: true,
     effortSpill: 0,
     effortLevel: 'high',
@@ -153,6 +156,7 @@ test('schema v4: mergeConfig applies valid partial patches and ignores deprecate
     asciiScene: 'underwater',
     asciiOpacity: 0.72,
     messageBoxes: true,
+    messageBoxOpacity: 0.5,
     effortSlider: false,
     effortSpill: 0.4,
     effortLevel: 'xhigh',
@@ -163,6 +167,7 @@ test('schema v4: mergeConfig applies valid partial patches and ignores deprecate
     asciiScene: 'beach',
     asciiOpacity: 1.5,
     messageBoxes: false,
+    messageBoxOpacity: 0.85,
     mode: 'chat', // deprecated key ignored
     palette: 'warm', // deprecated v1 key ignored
     effortLevel: 'low',
@@ -173,6 +178,7 @@ test('schema v4: mergeConfig applies valid partial patches and ignores deprecate
     asciiScene: 'beach',
     asciiOpacity: 1,
     messageBoxes: false,
+    messageBoxOpacity: 0.85,
     effortSlider: false,
     effortSpill: 0.4,
     effortLevel: 'low',
@@ -553,8 +559,10 @@ test('cli connectors: install, remove, and injector argument parsers and isolate
 test('bundle-builder v4: compactCss shrinks CSS safely without breaking calc(), @supports, strings, or descendant pseudo-selectors', () => {
   const sample = `
     /* Block comment */
-    [data-ag-atelier="1"] :not(.foo) > .bar {
+    [data-ag-atelier="1"] :not(.foo) > .bar,
+    [data-testid="agent-response"]:has(> :not(.sr-only):not(:empty)) {
       --at-sidebar: rgba(10, 12, 21, 0.76);
+      --at-msg-box-a-top: clamp(0.06, calc(0.14 + var(--at-msg-box-opacity, 0.5) * 0.84), 0.98);
       content: "/* keep inside string */";
       top: calc(100% + 9px);
       max-width: calc(100vw - 24px);
@@ -570,7 +578,8 @@ test('bundle-builder v4: compactCss shrinks CSS safely without breaking calc(), 
   assert.ok(out.includes('content:"/* keep inside string */"'));
   assert.ok(out.includes('calc(100% + 9px)'));
   assert.ok(out.includes('calc(100vw - 24px)'));
-  assert.ok(out.includes('[data-ag-atelier="1"] :not(.foo)>.bar{'));
+  assert.ok(out.includes('calc(0.14 + var(--at-msg-box-opacity,0.5) * 0.84)'));
+  assert.ok(out.includes('[data-ag-atelier="1"] :not(.foo)>.bar,[data-testid="agent-response"]:has(>:not(.sr-only):not(:empty)){'));
   assert.ok(out.includes('@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){'));
   assert.ok(out.includes('@media (prefers-reduced-motion:reduce){'));
   assert.ok(out.length < sample.length * 0.85);
