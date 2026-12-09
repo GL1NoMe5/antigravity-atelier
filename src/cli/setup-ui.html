@@ -30,8 +30,8 @@
       --danger: #F07386;
       --danger-solid: #D6495F;
       --danger-soft: rgba(240, 115, 134, 0.13);
-      --font-sans: "Segoe UI Variable", "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
-      --font-mono: "Cascadia Code", "JetBrains Mono", Consolas, ui-monospace, monospace;
+      --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable", "Segoe UI", sans-serif;
+      --font-mono: "SF Mono", "Cascadia Code", "JetBrains Mono", Consolas, ui-monospace, monospace;
       --ease: cubic-bezier(0.22, 1, 0.36, 1);
       --scrollbar-thumb: rgba(178, 184, 208, 0.36);
       --scrollbar-track: transparent;
@@ -542,10 +542,16 @@
       box-shadow: inset 0 1px 0 var(--spec), 0 28px 70px rgba(0, 0, 0, 0.68);
     }
 
+    dialog.confirm-dialog:modal {
+      overscroll-behavior: contain;
+    }
+
     dialog.confirm-dialog::backdrop {
       background: rgba(4, 6, 12, 0.72);
       backdrop-filter: blur(6px);
       -webkit-backdrop-filter: blur(6px);
+      overflow: hidden;
+      overscroll-behavior: contain;
     }
 
     .dialog-inner {
@@ -622,8 +628,8 @@
             </li>
             <li class="status-row">
               <div class="status-left">
-                <span class="status-label">Antigravity shortcuts</span>
-                <span class="status-detail" id="shortcuts-detail">Scanning Desktop &amp; Start Menu...</span>
+                <span class="status-label" id="shortcuts-label">Antigravity shortcuts</span>
+                <span class="status-detail" id="shortcuts-detail">Scanning launch shortcuts...</span>
               </div>
               <span class="status-value" id="shortcuts-state">...</span>
             </li>
@@ -637,7 +643,7 @@
             <li class="status-row">
               <div class="status-left">
                 <span class="status-label">Sign-in auto-start</span>
-                <span class="status-detail" id="startup-detail">Windows Startup folder shortcut</span>
+                <span class="status-detail" id="startup-detail">System sign-in watcher entry</span>
               </div>
               <span class="status-value" id="startup-state">...</span>
             </li>
@@ -657,8 +663,8 @@
         <div class="options-box">
           <div class="option-row">
             <div class="option-copy">
-              <label class="option-label" for="opt-shortcuts">Enable debug port on shortcuts</label>
-              <span class="option-hint">Adds --remote-debugging-port=0 with lossless backup</span>
+              <label class="option-label" id="opt-shortcuts-label" for="opt-shortcuts">Enable debug port on shortcuts</label>
+              <span class="option-hint" id="opt-shortcuts-hint">Adds --remote-debugging-port=0 with lossless backup</span>
             </div>
             <input id="opt-shortcuts" class="toggle-input" type="checkbox" switch role="switch" checked>
           </div>
@@ -671,8 +677,8 @@
           </div>
           <div class="option-row">
             <div class="option-copy">
-              <label class="option-label" for="opt-startup">Auto-start on Windows sign-in</label>
-              <span class="option-hint">Adds a transparent Startup folder shortcut so Atelier survives reboots</span>
+              <label class="option-label" id="opt-startup-label" for="opt-startup">Auto-start on sign-in</label>
+              <span class="option-hint" id="opt-startup-hint">Adds a transparent sign-in entry so Atelier survives reboots</span>
             </div>
             <input id="opt-startup" class="toggle-input" type="checkbox" switch role="switch" checked>
           </div>
@@ -706,11 +712,11 @@
   <dialog id="uninstall-dialog" class="confirm-dialog" aria-labelledby="uninstall-title">
     <div class="dialog-inner">
       <h2 id="uninstall-title" class="dialog-title">Uninstall Antigravity Atelier?</h2>
-      <p class="dialog-copy">
-        This will stop the background watcher, revert any open Antigravity windows back to stock UI without restarting, strip the debug flag from shortcuts, remove the Windows Startup entry, and delete all Atelier plugin and config files.
+      <p class="dialog-copy" id="uninstall-copy">
+        This will stop the background watcher, revert any open Antigravity windows back to stock UI without restarting, remove Atelier's launch integration and sign-in auto-start entry, and delete all Atelier plugin and config files.
       </p>
       <div class="dialog-actions">
-        <button type="button" id="btn-cancel-uninstall" class="btn btn-ghost" style="min-height: 34px;">Cancel</button>
+        <button type="button" id="btn-cancel-uninstall" class="btn btn-ghost" style="min-height: 34px;" autofocus>Cancel</button>
         <button type="button" id="btn-confirm-uninstall" class="btn btn-danger-solid" style="min-height: 34px;">Yes, Uninstall</button>
       </div>
     </div>
@@ -728,6 +734,7 @@
         banner: document.getElementById('status-banner'),
         pluginPath: document.getElementById('plugin-path'),
         pluginState: document.getElementById('plugin-state'),
+        shortcutsLabel: document.getElementById('shortcuts-label'),
         shortcutsDetail: document.getElementById('shortcuts-detail'),
         shortcutsState: document.getElementById('shortcuts-state'),
         watcherDetail: document.getElementById('watcher-detail'),
@@ -736,9 +743,14 @@
         startupState: document.getElementById('startup-state'),
         cdpDetail: document.getElementById('cdp-detail'),
         cdpState: document.getElementById('cdp-state'),
+        optShortcutsLabel: document.getElementById('opt-shortcuts-label'),
+        optShortcutsHint: document.getElementById('opt-shortcuts-hint'),
         optShortcuts: document.getElementById('opt-shortcuts'),
         optAutostart: document.getElementById('opt-autostart'),
+        optStartupLabel: document.getElementById('opt-startup-label'),
+        optStartupHint: document.getElementById('opt-startup-hint'),
         optStartup: document.getElementById('opt-startup'),
+        uninstallCopy: document.getElementById('uninstall-copy'),
         btnInstall: document.getElementById('btn-install'),
         btnWatcher: document.getElementById('btn-watcher'),
         btnRefresh: document.getElementById('btn-refresh'),
@@ -805,8 +817,28 @@
 
       function renderStatus(st) {
         lastStatus = st;
+        const isMac = st.platform === 'darwin';
         if (st.version) {
           els.versionChip.textContent = `v${st.version}`;
+        }
+
+        // Platform-specific option & confirmation labels
+        if (isMac) {
+          els.shortcutsLabel.textContent = 'macOS launcher app';
+          els.optShortcutsLabel.textContent = 'Create macOS launcher app';
+          els.optShortcutsHint.textContent = 'Adds ~/Applications/Antigravity Atelier.app without modifying Antigravity.app';
+          els.optStartupLabel.textContent = 'Auto-start on macOS sign-in';
+          els.optStartupHint.textContent = 'Adds a transparent LaunchAgent plist so Atelier survives reboots';
+          els.uninstallCopy.textContent =
+            'This will stop the background watcher, revert any open Antigravity windows back to stock UI without restarting, remove ~/Applications/Antigravity Atelier.app and the LaunchAgent plist, and delete all Atelier plugin and config files.';
+        } else {
+          els.shortcutsLabel.textContent = 'Antigravity shortcuts';
+          els.optShortcutsLabel.textContent = 'Enable debug port on shortcuts';
+          els.optShortcutsHint.textContent = 'Adds --remote-debugging-port=0 with lossless backup';
+          els.optStartupLabel.textContent = 'Auto-start on Windows sign-in';
+          els.optStartupHint.textContent = 'Adds a transparent Startup folder shortcut so Atelier survives reboots';
+          els.uninstallCopy.textContent =
+            'This will stop the background watcher, revert any open Antigravity windows back to stock UI without restarting, strip the debug flag from shortcuts, remove the Windows Startup entry, and delete all Atelier plugin and config files.';
         }
 
         // Plugin
@@ -814,10 +846,21 @@
         els.pluginState.textContent = st.pluginInstalled ? 'Installed' : 'Not installed';
         els.pluginState.dataset.tone = st.pluginInstalled ? 'ok' : 'neutral';
 
-        // Shortcuts
+        // Launch integration: macOS launcher app or Windows .lnk shortcuts
         const shortcuts = Array.isArray(st.shortcuts) ? st.shortcuts : [];
         const patched = shortcuts.filter((s) => s.hasDebugFlag).length;
-        if (shortcuts.length === 0) {
+        const macApp = st.macLauncherApp || { supported: false, installed: false };
+        if (isMac) {
+          if (macApp.installed) {
+            els.shortcutsDetail.textContent = '~/Applications/Antigravity Atelier.app';
+            els.shortcutsState.textContent = 'Ready';
+            els.shortcutsState.dataset.tone = 'ok';
+          } else {
+            els.shortcutsDetail.textContent = 'Creates ~/Applications/Antigravity Atelier.app on install';
+            els.shortcutsState.textContent = 'Not created';
+            els.shortcutsState.dataset.tone = st.pluginInstalled ? 'warn' : 'neutral';
+          }
+        } else if (shortcuts.length === 0) {
           els.shortcutsDetail.textContent = 'No Windows .lnk shortcuts found';
           els.shortcutsState.textContent = 'None found';
           els.shortcutsState.dataset.tone = 'neutral';
@@ -838,16 +881,18 @@
           ? 'Watching local 127.0.0.1 targets'
           : 'Not running in background';
 
-        // Sign-in auto-start
+        // Sign-in auto-start (Windows Startup .lnk or macOS LaunchAgent .plist)
         const startup = st.startupAutoStart || { supported: false, enabled: false };
         if (!startup.supported) {
-          els.startupState.textContent = 'Windows only';
+          els.startupState.textContent = 'Unavailable';
           els.startupState.dataset.tone = 'neutral';
           els.startupDetail.textContent = 'Not applicable on this platform';
         } else if (startup.enabled) {
           els.startupState.textContent = 'Enabled';
           els.startupState.dataset.tone = 'ok';
-          els.startupDetail.textContent = 'Startup/Antigravity Atelier.lnk';
+          els.startupDetail.textContent = isMac
+            ? 'Library/LaunchAgents/com.antigravity.atelier.plist'
+            : 'Startup/Antigravity Atelier.lnk';
         } else {
           els.startupState.textContent = 'Disabled';
           els.startupState.dataset.tone = st.pluginInstalled ? 'warn' : 'neutral';
@@ -864,7 +909,7 @@
           els.cdpState.textContent = 'Waiting';
           els.cdpState.dataset.tone = st.pluginInstalled ? 'warn' : 'neutral';
           els.cdpDetail.textContent = st.pluginInstalled
-            ? 'Relaunch Antigravity from its shortcut'
+            ? (isMac ? 'Open Antigravity Atelier from Spotlight' : 'Relaunch Antigravity from its shortcut')
             : 'Available after install and relaunch';
         }
 
@@ -877,7 +922,9 @@
           els.overallPill.dataset.tone = 'warn';
           els.overallText.textContent = 'Relaunch App';
           showBanner(
-            'Almost done: close Antigravity completely (including the system tray if running) and reopen it from its Desktop or Start Menu shortcut. Atelier will attach automatically.',
+            isMac
+              ? 'Almost done: quit Antigravity completely (Cmd+Q) and reopen it via "Antigravity Atelier" in ~/Applications or Spotlight. Atelier will attach automatically.'
+              : 'Almost done: close Antigravity completely (including the system tray if running) and reopen it from its Desktop or Start Menu shortcut. Atelier will attach automatically.',
             'warn'
           );
         } else if (st.pluginInstalled) {
@@ -891,7 +938,7 @@
         els.btnInstall.textContent = st.pluginInstalled ? 'Reinstall & Update' : 'Install & Start Atelier';
         els.btnWatcher.textContent = st.watcherActive ? 'Stop Watcher' : 'Start Watcher';
         els.btnUninstall.style.visibility =
-          st.pluginInstalled || st.watcherActive || patched > 0 || startup.enabled || st.configExists
+          st.pluginInstalled || st.watcherActive || patched > 0 || macApp.installed || startup.enabled || st.configExists
             ? 'visible'
             : 'hidden';
       }
@@ -922,14 +969,20 @@
           });
           const rep = data.report;
           appendLog(`Plugin deployed to ${rep.pluginDir}`);
-          if (rep.shortcuts && !rep.shortcuts.skipped) {
+          if (rep.macLauncherApp && rep.macLauncherApp.supported) {
+            if (rep.macLauncherApp.installed) {
+              appendLog(`macOS launcher app ready: ${rep.macLauncherApp.path}`);
+            } else if (rep.macLauncherApp.removed) {
+              appendLog('macOS launcher app removed.');
+            }
+          } else if (rep.shortcuts && !rep.shortcuts.skipped) {
             appendLog(`Shortcuts updated: ${rep.shortcuts.patchedCount} of ${rep.shortcuts.scanned}`);
           }
           if (rep.startupAutoStart && rep.startupAutoStart.supported) {
             if (rep.startupAutoStart.installed) {
-              appendLog('Sign-in auto-start enabled (Startup/Antigravity Atelier.lnk).');
+              appendLog(`Sign-in auto-start enabled (${rep.startupAutoStart.path}).`);
             } else if (rep.startupAutoStart.removed) {
-              appendLog('Sign-in auto-start disabled (Startup shortcut removed).');
+              appendLog('Sign-in auto-start disabled (entry removed).');
             }
           }
           if (rep.watcherStart && rep.watcherStart.attempted) {
@@ -994,9 +1047,13 @@
         try {
           const data = await api('POST', '/api/uninstall');
           const rep = data.report;
-          appendLog(`Shortcuts restored: ${rep.shortcuts.revertedCount} of ${rep.shortcuts.scanned}`);
+          if (rep.macLauncherApp && rep.macLauncherApp.removed) {
+            appendLog(`macOS launcher app removed (${rep.macLauncherApp.path}).`);
+          } else {
+            appendLog(`Shortcuts restored: ${rep.shortcuts.revertedCount} of ${rep.shortcuts.scanned}`);
+          }
           if (rep.startupAutoStart && rep.startupAutoStart.removed) {
-            appendLog('Sign-in auto-start shortcut removed.');
+            appendLog('Sign-in auto-start entry removed.');
           }
           if (rep.liveWindows && rep.liveWindows.connected) {
             appendLog(`Reverted ${rep.liveWindows.revertedTargets} open window(s) live.`);

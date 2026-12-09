@@ -135,7 +135,10 @@ export function getCandidateDevToolsPortFiles(options = {}) {
     candidates.push(path.join(localAppData, 'Antigravity', 'DevToolsActivePort'));
     candidates.push(path.join(localAppData, 'antigravity', 'DevToolsActivePort'));
   } else if (platform === 'darwin') {
-    candidates.push(path.join(homeDir, 'Library', 'Application Support', 'Antigravity', 'DevToolsActivePort'));
+    const appSupport = path.join(homeDir, 'Library', 'Application Support');
+    candidates.push(path.join(appSupport, 'Antigravity', 'DevToolsActivePort'));
+    candidates.push(path.join(appSupport, 'antigravity', 'DevToolsActivePort'));
+    candidates.push(path.join(appSupport, 'Google', 'Antigravity', 'DevToolsActivePort'));
   } else {
     const xdgConfig = env.XDG_CONFIG_HOME || path.join(homeDir, '.config');
     candidates.push(path.join(xdgConfig, 'Antigravity', 'DevToolsActivePort'));

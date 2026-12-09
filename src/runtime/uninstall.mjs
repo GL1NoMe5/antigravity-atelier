@@ -23,6 +23,31 @@ export { DESTROY_EXPRESSION };
 
 export const REMOTE_DEBUG_FLAG = '--remote-debugging-port=0';
 export const STARTUP_SHORTCUT_NAME = 'Antigravity Atelier.lnk';
+export const MACOS_LAUNCH_AGENT_LABEL = 'com.antigravity.atelier';
+export const MACOS_LAUNCH_AGENT_NAME = 'com.antigravity.atelier.plist';
+export const MACOS_LAUNCHER_APP_NAME = 'Antigravity Atelier.app';
+
+function escapeXml(value) {
+  return String(value ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&apos;');
+}
+
+function unescapeXml(value) {
+  return String(value ?? '')
+    .replaceAll('&apos;', "'")
+    .replaceAll('&quot;', '"')
+    .replaceAll('&gt;', '>')
+    .replaceAll('&lt;', '<')
+    .replaceAll('&amp;', '&');
+}
+
+function escapePosixSingleQuoted(value) {
+  return `'${String(value ?? '').replaceAll("'", "'\\''")}'`;
+}
 
 const LNK_HEADER_SIZE = 0x0000004c; // 76 bytes
 const LNK_CLSID = Buffer.from([
@@ -463,24 +488,32 @@ export function stripDebugFlagFromLnkBuffer(inputBuffer, flag = REMOTE_DEBUG_FLA
 }
 
 /**
- * Returns the default Windows Startup folder shortcut path for Atelier auto-start.
- * Returns null on non-Windows platforms unless startupShortcutPath or startupDir is provided.
+ * Returns the default auto-start entry path for Atelier:
+ *   - Windows (win32): %APPDATA%\...\Startup\Antigravity Atelier.lnk
+ *   - macOS (darwin):  ~/Library/LaunchAgents/com.antigravity.atelier.plist
+ * Returns null on other platforms unless startupShortcutPath or startupDir is provided.
  * @param {{ platform?: string, homeDir?: string, env?: Record<string, string | undefined>, startupDir?: string, startupShortcutPath?: string }} [options]
  * @returns {string | null}
  */
 export function getDefaultStartupShortcutPath(options = {}) {
+  const platform = options.platform || process.platform;
   if (typeof options.startupShortcutPath === 'string' && options.startupShortcutPath.trim()) {
     return path.resolve(options.startupShortcutPath.trim());
   }
   if (typeof options.startupDir === 'string' && options.startupDir.trim()) {
-    return path.join(path.resolve(options.startupDir.trim()), STARTUP_SHORTCUT_NAME);
-  }
-  const platform = options.platform || process.platform;
-  if (platform !== 'win32') {
-    return null;
+    const fileName = platform === 'darwin' ? MACOS_LAUNCH_AGENT_NAME : STARTUP_SHORTCUT_NAME;
+    return path.join(path.resolve(options.startupDir.trim()), fileName);
   }
   const homeDir = options.homeDir || os.homedir();
   const env = options.env || process.env;
+
+  if (platform === 'darwin') {
+    return path.join(homeDir, 'Library', 'LaunchAgents', MACOS_LAUNCH_AGENT_NAME);
+  }
+  if (platform !== 'win32') {
+    return null;
+  }
+
   const appData =
     options.homeDir && !options.env?.APPDATA
       ? path.join(homeDir, 'AppData', 'Roaming')
@@ -495,6 +528,455 @@ export function getDefaultStartupShortcutPath(options = {}) {
     'Startup',
     STARTUP_SHORTCUT_NAME
   );
+}
+
+/**
+ * Builds a clean Apple XML LaunchAgent plist for macOS sign-in auto-start.
+ * Uses pure XML <plist version="1.0"> with zero external DTD URLs.
+ * @param {{
+ *   label?: string,
+ *   nodePath: string,
+ *   startScriptPath: string,
+ *   workingDir?: string,
+ *   logPath?: string,
+ *   envPath?: string
+ * }} options
+ * @returns {string}
+ */
+export function createMacLaunchAgentPlist(options) {
+  const label = String(options?.label || MACOS_LAUNCH_AGENT_LABEL).trim();
+  const nodePath = String(options?.nodePath || '').trim();
+  const startScriptPath = String(options?.startScriptPath || '').trim();
+  if (!nodePath || !startScriptPath) {
+    throw new Error('createMacLaunchAgentPlist requires non-empty nodePath and startScriptPath');
+  }
+  const workingDir = String(options?.workingDir || path.dirname(startScriptPath));
+  const logPath = String(options?.logPath || '');
+  const nodeDir = path.posix.dirname(nodePath.replaceAll('\\', '/'));
+  const defaultPathParts = ['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin', '/usr/sbin', '/sbin'];
+  if (nodeDir && nodeDir !== '.' && !defaultPathParts.includes(nodeDir)) {
+    defaultPathParts.unshift(nodeDir);
+  }
+  const envPath = String(options?.envPath || defaultPathParts.join(':'));
+
+  const lines = [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<plist version="1.0">',
+    '<dict>',
+    '  <key>Label</key>',
+    `  <string>${escapeXml(label)}</string>`,
+    '  <key>ProgramArguments</key>',
+    '  <array>',
+    `    <string>${escapeXml(nodePath)}</string>`,
+    `    <string>${escapeXml(startScriptPath)}</string>`,
+    '  </array>',
+    '  <key>WorkingDirectory</key>',
+    `  <string>${escapeXml(workingDir)}</string>`,
+    '  <key>RunAtLoad</key>',
+    '  <true/>',
+    '  <key>EnvironmentVariables</key>',
+    '  <dict>',
+    '    <key>PATH</key>',
+    `    <string>${escapeXml(envPath)}</string>`,
+    '  </dict>'
+  ];
+
+  if (logPath) {
+    lines.push('  <key>StandardOutPath</key>');
+    lines.push(`  <string>${escapeXml(logPath)}</string>`);
+    lines.push('  <key>StandardErrorPath</key>');
+    lines.push(`  <string>${escapeXml(logPath)}</string>`);
+  }
+
+  lines.push('</dict>', '</plist>', '');
+  return lines.join('\n');
+}
+
+/**
+ * Parses an Atelier macOS LaunchAgent XML plist string.
+ * @param {string} rawText
+ */
+export function parseMacLaunchAgentPlist(rawText) {
+  if (typeof rawText !== 'string' || !rawText.includes('<plist')) {
+    return {
+      isValid: false,
+      label: null,
+      programArguments: [],
+      targetPath: null,
+      arguments: null,
+      workingDir: null,
+      runAtLoad: false
+    };
+  }
+
+  const labelMatch = /<key>\s*Label\s*<\/key>\s*<string>([^<]+)<\/string>/i.exec(rawText);
+  const wdMatch = /<key>\s*WorkingDirectory\s*<\/key>\s*<string>([^<]+)<\/string>/i.exec(rawText);
+  const runAtLoad = /<key>\s*RunAtLoad\s*<\/key>\s*<true\s*\/>/i.test(rawText);
+  const progBlockMatch = /<key>\s*ProgramArguments\s*<\/key>\s*<array>([\s\S]*?)<\/array>/i.exec(rawText);
+  const programArguments = [];
+  if (progBlockMatch) {
+    const strRe = /<string>([^<]*)<\/string>/gi;
+    let m;
+    while ((m = strRe.exec(progBlockMatch[1])) !== null) {
+      programArguments.push(unescapeXml(m[1]));
+    }
+  }
+
+  const label = labelMatch ? unescapeXml(labelMatch[1]).trim() : null;
+  const workingDir = wdMatch ? unescapeXml(wdMatch[1]).trim() : null;
+  const targetPath = programArguments[0] || null;
+  const args = programArguments.length > 1 ? programArguments.slice(1).join(' ') : null;
+  const isValid = Boolean(label && targetPath && programArguments.length >= 2);
+
+  return {
+    isValid,
+    label,
+    programArguments,
+    targetPath,
+    arguments: args,
+    workingDir,
+    runAtLoad
+  };
+}
+
+/**
+ * Returns the default macOS wrapper app bundle path (~/Applications/Antigravity Atelier.app).
+ * Returns null on non-macOS platforms unless macLauncherAppPath is explicitly provided.
+ * @param {{ platform?: string, homeDir?: string, macLauncherAppPath?: string }} [options]
+ * @returns {string | null}
+ */
+export function getDefaultMacLauncherAppPath(options = {}) {
+  if (typeof options.macLauncherAppPath === 'string' && options.macLauncherAppPath.trim()) {
+    return path.resolve(options.macLauncherAppPath.trim());
+  }
+  const platform = options.platform || process.platform;
+  if (platform !== 'darwin') {
+    return null;
+  }
+  const homeDir = options.homeDir || os.homedir();
+  return path.join(homeDir, 'Applications', MACOS_LAUNCHER_APP_NAME);
+}
+
+/**
+ * Discovers an installed Antigravity.app bundle on macOS (read-only).
+ * @param {{ platform?: string, homeDir?: string, antigravityAppPath?: string }} [options]
+ * @returns {string | null}
+ */
+export function discoverMacAntigravityApp(options = {}) {
+  if (typeof options.antigravityAppPath === 'string' && options.antigravityAppPath.trim()) {
+    const resolved = path.resolve(options.antigravityAppPath.trim());
+    return fsSync.existsSync(resolved) ? resolved : null;
+  }
+  const platform = options.platform || process.platform;
+  if (platform !== 'darwin') {
+    return null;
+  }
+  const homeDir = options.homeDir || os.homedir();
+  const candidates = [
+    '/Applications/Antigravity.app',
+    path.join(homeDir, 'Applications', 'Antigravity.app')
+  ];
+  for (const candidate of candidates) {
+    try {
+      if (fsSync.existsSync(candidate) && fsSync.statSync(candidate).isDirectory()) {
+        return candidate;
+      }
+    } catch {
+      // Ignore inaccessible directories.
+    }
+  }
+  return null;
+}
+
+/**
+ * Builds the Info.plist for ~/Applications/Antigravity Atelier.app.
+ * Sets LSUIElement=true so the wrapper itself does not leave a duplicate Dock icon.
+ * @param {{ version?: string, iconFile?: string | null }} [options]
+ * @returns {string}
+ */
+export function createMacLauncherInfoPlist(options = {}) {
+  const version = String(options.version || '0.4.0');
+  const iconFile = typeof options.iconFile === 'string' && options.iconFile.trim() ? options.iconFile.trim() : null;
+  const lines = [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<plist version="1.0">',
+    '<dict>',
+    '  <key>CFBundleName</key>',
+    '  <string>Antigravity Atelier</string>',
+    '  <key>CFBundleDisplayName</key>',
+    '  <string>Antigravity Atelier</string>',
+    '  <key>CFBundleIdentifier</key>',
+    '  <string>com.antigravity.atelier.launcher</string>',
+    '  <key>CFBundleVersion</key>',
+    `  <string>${escapeXml(version)}</string>`,
+    '  <key>CFBundleShortVersionString</key>',
+    `  <string>${escapeXml(version)}</string>`,
+    '  <key>CFBundleExecutable</key>',
+    '  <string>launch</string>',
+    '  <key>CFBundlePackageType</key>',
+    '  <string>APPL</string>',
+    '  <key>LSMinimumSystemVersion</key>',
+    '  <string>12.0</string>',
+    '  <key>LSUIElement</key>',
+    '  <true/>'
+  ];
+  if (iconFile) {
+    lines.push('  <key>CFBundleIconFile</key>');
+    lines.push(`  <string>${escapeXml(iconFile)}</string>`);
+  }
+  lines.push('</dict>', '</plist>', '');
+  return lines.join('\n');
+}
+
+/**
+ * Builds the POSIX /bin/sh executable launched by ~/Applications/Antigravity Atelier.app.
+ * Starts the Atelier watcher and opens stock Antigravity.app with --remote-debugging-port=0
+ * without ever modifying Antigravity.app or its code signature.
+ * @param {{
+ *   nodePath: string,
+ *   startScriptPath: string,
+ *   antigravityAppPath?: string | null,
+ *   debugFlag?: string
+ * }} options
+ * @returns {string}
+ */
+export function createMacLauncherScript(options) {
+  const nodePath = String(options?.nodePath || '/usr/local/bin/node');
+  const startScriptPath = String(options?.startScriptPath || '');
+  const debugFlag = String(options?.debugFlag || REMOTE_DEBUG_FLAG);
+  const preferredApp = typeof options?.antigravityAppPath === 'string' ? options.antigravityAppPath.trim() : '';
+  const nodeDir = path.posix.dirname(nodePath.replaceAll('\\', '/'));
+
+  const lines = [
+    '#!/bin/sh',
+    'set -eu',
+    `export PATH=${escapePosixSingleQuoted(`${nodeDir}:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin`)}:"$PATH"`,
+    `NODE_BIN=${escapePosixSingleQuoted(nodePath)}`,
+    'if [ ! -x "$NODE_BIN" ]; then',
+    '  NODE_BIN="$(command -v node || true)"',
+    'fi',
+    `START_SCRIPT=${escapePosixSingleQuoted(startScriptPath)}`,
+    'if [ -n "$NODE_BIN" ] && [ -f "$START_SCRIPT" ]; then',
+    '  "$NODE_BIN" "$START_SCRIPT" >/dev/null 2>&1 || true',
+    'fi',
+    ''
+  ];
+
+  if (preferredApp) {
+    lines.push(`TARGET_APP=${escapePosixSingleQuoted(preferredApp)}`);
+    lines.push('if [ ! -d "$TARGET_APP" ]; then');
+    lines.push('  TARGET_APP=""');
+    lines.push('fi');
+  } else {
+    lines.push('TARGET_APP=""');
+  }
+
+  lines.push(
+    'if [ -z "$TARGET_APP" ] && [ -d "/Applications/Antigravity.app" ]; then',
+    '  TARGET_APP="/Applications/Antigravity.app"',
+    'elif [ -z "$TARGET_APP" ] && [ -d "$HOME/Applications/Antigravity.app" ]; then',
+    '  TARGET_APP="$HOME/Applications/Antigravity.app"',
+    'elif [ -z "$TARGET_APP" ]; then',
+    '  TARGET_APP="Antigravity"',
+    'fi',
+    `exec /usr/bin/open -a "$TARGET_APP" --args ${escapePosixSingleQuoted(debugFlag)}`,
+    ''
+  );
+  return lines.join('\n');
+}
+
+/**
+ * Inspects whether ~/Applications/Antigravity Atelier.app is installed on macOS.
+ * @param {{ platform?: string, homeDir?: string, macLauncherAppPath?: string, antigravityAppPath?: string }} [options]
+ */
+export async function getMacLauncherAppStatus(options = {}) {
+  const appPath = getDefaultMacLauncherAppPath(options);
+  if (!appPath) {
+    return {
+      supported: false,
+      installed: false,
+      path: null,
+      hasDebugFlag: false,
+      antigravityAppPath: null
+    };
+  }
+
+  const launchScriptPath = path.join(appPath, 'Contents', 'MacOS', 'launch');
+  const infoPlistPath = path.join(appPath, 'Contents', 'Info.plist');
+  const antigravityAppPath = discoverMacAntigravityApp(options);
+
+  try {
+    const scriptText = await fs.readFile(launchScriptPath, 'utf8');
+    const hasPlist = fsSync.existsSync(infoPlistPath);
+    const hasDebugFlag = scriptText.includes(REMOTE_DEBUG_FLAG);
+    return {
+      supported: true,
+      installed: Boolean(hasPlist && hasDebugFlag),
+      path: appPath,
+      hasDebugFlag,
+      antigravityAppPath
+    };
+  } catch {
+    return {
+      supported: true,
+      installed: false,
+      path: appPath,
+      hasDebugFlag: false,
+      antigravityAppPath
+    };
+  }
+}
+
+/**
+ * Installs a lightweight, Gatekeeper-safe macOS launcher wrapper at
+ * ~/Applications/Antigravity Atelier.app without touching /Applications/Antigravity.app.
+ * @param {{
+ *   pluginDir?: string,
+ *   startScriptPath?: string,
+ *   nodePath?: string,
+ *   version?: string,
+ *   platform?: string,
+ *   homeDir?: string,
+ *   macLauncherAppPath?: string,
+ *   antigravityAppPath?: string,
+ *   dryRun?: boolean
+ * }} [options]
+ */
+export async function installMacLauncherApp(options = {}) {
+  const dryRun = Boolean(options.dryRun);
+  const appPath = getDefaultMacLauncherAppPath(options);
+  if (!appPath) {
+    return {
+      supported: false,
+      installed: false,
+      wouldInstall: false,
+      dryRun,
+      path: null,
+      antigravityAppPath: null
+    };
+  }
+
+  const pluginDir = path.resolve(options.pluginDir || getDefaultPluginDir(options));
+  const startScriptPath = path.resolve(
+    options.startScriptPath || path.join(pluginDir, 'src', 'cli', 'start.mjs')
+  );
+  const nodePath = path.resolve(options.nodePath || process.execPath);
+  const antigravityAppPath = discoverMacAntigravityApp(options);
+
+  let iconFile = null;
+  let sourceIconPath = null;
+  if (antigravityAppPath) {
+    try {
+      const resDir = path.join(antigravityAppPath, 'Contents', 'Resources');
+      const entries = await fs.readdir(resDir);
+      const icns = entries.find((name) => name.toLowerCase().endsWith('.icns'));
+      if (icns) {
+        iconFile = icns;
+        sourceIconPath = path.join(resDir, icns);
+      }
+    } catch {
+      // Optional icon copy; proceed without icon if unavailable.
+    }
+  }
+
+  if (!dryRun) {
+    const macOsDir = path.join(appPath, 'Contents', 'MacOS');
+    const resourcesDir = path.join(appPath, 'Contents', 'Resources');
+    await fs.mkdir(macOsDir, { recursive: true, mode: 0o755 });
+    await fs.mkdir(resourcesDir, { recursive: true, mode: 0o755 });
+
+    if (sourceIconPath && iconFile) {
+      try {
+        await fs.copyFile(sourceIconPath, path.join(resourcesDir, iconFile));
+      } catch {
+        iconFile = null;
+      }
+    }
+
+    const plistContent = createMacLauncherInfoPlist({
+      version: options.version,
+      iconFile
+    });
+    const launchScript = createMacLauncherScript({
+      nodePath,
+      startScriptPath,
+      antigravityAppPath
+    });
+
+    const plistPath = path.join(appPath, 'Contents', 'Info.plist');
+    const launchPath = path.join(macOsDir, 'launch');
+    await fs.writeFile(plistPath, plistContent, { encoding: 'utf8', mode: 0o644 });
+    await fs.writeFile(launchPath, launchScript, { encoding: 'utf8', mode: 0o755 });
+    try {
+      await fs.chmod(launchPath, 0o755);
+    } catch {
+      // Ignore chmod on filesystems without POSIX exec bits.
+    }
+  }
+
+  return {
+    supported: true,
+    installed: !dryRun,
+    wouldInstall: dryRun,
+    dryRun,
+    path: appPath,
+    antigravityAppPath,
+    copiedIcon: Boolean(iconFile)
+  };
+}
+
+/**
+ * Cleanly removes ~/Applications/Antigravity Atelier.app if present.
+ * @param {{
+ *   platform?: string,
+ *   homeDir?: string,
+ *   macLauncherAppPath?: string,
+ *   allowCustomLauncherPath?: boolean,
+ *   dryRun?: boolean
+ * }} [options]
+ */
+export async function removeMacLauncherApp(options = {}) {
+  const dryRun = Boolean(options.dryRun);
+  const appPath = getDefaultMacLauncherAppPath(options);
+  if (!appPath) {
+    return {
+      supported: false,
+      removed: false,
+      wouldRemove: false,
+      dryRun,
+      path: null
+    };
+  }
+
+  const baseName = path.basename(appPath);
+  if (baseName !== MACOS_LAUNCHER_APP_NAME && !options.allowCustomLauncherPath) {
+    throw new Error(
+      `Safety guard refused to remove unexpected macOS launcher app "${baseName}" (${appPath})`
+    );
+  }
+
+  const exists = fsSync.existsSync(appPath);
+  if (!exists) {
+    return {
+      supported: true,
+      removed: false,
+      wouldRemove: false,
+      dryRun,
+      path: appPath
+    };
+  }
+
+  if (!dryRun) {
+    await fs.rm(appPath, { recursive: true, force: true });
+  }
+
+  return {
+    supported: true,
+    removed: !dryRun,
+    wouldRemove: dryRun,
+    dryRun,
+    path: appPath
+  };
 }
 
 /**
@@ -615,14 +1097,17 @@ export function createStartupLnkBuffer(options) {
 }
 
 /**
- * Inspects whether Atelier's transparent Windows Startup shortcut is currently enabled.
+ * Inspects whether Atelier's transparent sign-in auto-start entry is enabled
+ * (Windows Startup .lnk or macOS LaunchAgent .plist).
  * @param {{ platform?: string, homeDir?: string, env?: Record<string, string | undefined>, startupDir?: string, startupShortcutPath?: string }} [options]
  */
 export async function getStartupAutoStartStatus(options = {}) {
+  const platform = options.platform || process.platform;
   const shortcutPath = getDefaultStartupShortcutPath(options);
   if (!shortcutPath) {
     return {
       supported: false,
+      kind: null,
       enabled: false,
       path: null,
       targetPath: null,
@@ -630,11 +1115,28 @@ export async function getStartupAutoStartStatus(options = {}) {
     };
   }
 
+  const isMacPlist = platform === 'darwin' || shortcutPath.toLowerCase().endsWith('.plist');
+  const kind = isMacPlist ? 'macos-launchagent' : 'windows-startup';
+
   try {
+    if (isMacPlist) {
+      const raw = await fs.readFile(shortcutPath, 'utf8');
+      const parsed = parseMacLaunchAgentPlist(raw);
+      return {
+        supported: true,
+        kind,
+        enabled: Boolean(parsed.isValid),
+        path: shortcutPath,
+        label: parsed.label,
+        targetPath: parsed.targetPath,
+        arguments: parsed.arguments
+      };
+    }
     const buf = await fs.readFile(shortcutPath);
     const parsed = parseLnkBuffer(buf);
     return {
       supported: true,
+      kind,
       enabled: Boolean(parsed.isValid),
       path: shortcutPath,
       targetPath: parsed.isValid ? parsed.localBasePath || null : null,
@@ -644,6 +1146,7 @@ export async function getStartupAutoStartStatus(options = {}) {
     if (err && err.code === 'ENOENT') {
       return {
         supported: true,
+        kind,
         enabled: false,
         path: shortcutPath,
         targetPath: null,
@@ -652,6 +1155,7 @@ export async function getStartupAutoStartStatus(options = {}) {
     }
     return {
       supported: true,
+      kind,
       enabled: false,
       path: shortcutPath,
       targetPath: null,
@@ -662,13 +1166,15 @@ export async function getStartupAutoStartStatus(options = {}) {
 }
 
 /**
- * Installs a transparent Windows Startup folder shortcut (%APPDATA%\...\Startup\Antigravity Atelier.lnk)
- * so the Atelier background watcher starts automatically at Windows sign-in and attaches whenever
- * Antigravity opens. Visible in Task Manager -> Startup Apps and removed cleanly on uninstall.
+ * Installs a transparent sign-in auto-start entry so the Atelier background watcher starts
+ * automatically at login and attaches whenever Antigravity opens:
+ *   - Windows: %APPDATA%\...\Startup\Antigravity Atelier.lnk
+ *   - macOS:   ~/Library/LaunchAgents/com.antigravity.atelier.plist
  * @param {{
  *   pluginDir?: string,
  *   startScriptPath?: string,
  *   nodePath?: string,
+ *   watchLogPath?: string,
  *   platform?: string,
  *   homeDir?: string,
  *   env?: Record<string, string | undefined>,
@@ -679,10 +1185,12 @@ export async function getStartupAutoStartStatus(options = {}) {
  */
 export async function installStartupAutoStart(options = {}) {
   const dryRun = Boolean(options.dryRun);
+  const platform = options.platform || process.platform;
   const shortcutPath = getDefaultStartupShortcutPath(options);
   if (!shortcutPath) {
     return {
       supported: false,
+      kind: null,
       installed: false,
       wouldInstall: false,
       dryRun,
@@ -695,8 +1203,37 @@ export async function installStartupAutoStart(options = {}) {
     options.startScriptPath || path.join(pluginDir, 'src', 'cli', 'start.mjs')
   );
   const nodePath = path.resolve(options.nodePath || process.execPath);
-  const args = `"${startScriptPath}"`;
+  const isMacPlist = platform === 'darwin' || shortcutPath.toLowerCase().endsWith('.plist');
 
+  if (isMacPlist) {
+    const logPath = options.watchLogPath || getDefaultWatchLogPath({ homeDir: options.homeDir });
+    const plistText = createMacLaunchAgentPlist({
+      label: MACOS_LAUNCH_AGENT_LABEL,
+      nodePath,
+      startScriptPath,
+      workingDir: pluginDir,
+      logPath
+    });
+
+    if (!dryRun) {
+      await fs.mkdir(path.dirname(shortcutPath), { recursive: true, mode: 0o755 });
+      await writeBufferAtomically(shortcutPath, Buffer.from(plistText, 'utf8'));
+    }
+
+    return {
+      supported: true,
+      kind: 'macos-launchagent',
+      installed: !dryRun,
+      wouldInstall: dryRun,
+      dryRun,
+      path: shortcutPath,
+      label: MACOS_LAUNCH_AGENT_LABEL,
+      targetPath: nodePath,
+      arguments: startScriptPath
+    };
+  }
+
+  const args = `"${startScriptPath}"`;
   const buf = createStartupLnkBuffer({
     targetPath: nodePath,
     arguments: args,
@@ -713,6 +1250,7 @@ export async function installStartupAutoStart(options = {}) {
 
   return {
     supported: true,
+    kind: 'windows-startup',
     installed: !dryRun,
     wouldInstall: dryRun,
     dryRun,
@@ -723,7 +1261,7 @@ export async function installStartupAutoStart(options = {}) {
 }
 
 /**
- * Cleanly removes Atelier's Windows Startup folder shortcut if present.
+ * Cleanly removes Atelier's sign-in auto-start entry (Windows Startup .lnk or macOS LaunchAgent .plist).
  * @param {{
  *   platform?: string,
  *   homeDir?: string,
@@ -735,10 +1273,12 @@ export async function installStartupAutoStart(options = {}) {
  */
 export async function removeStartupAutoStart(options = {}) {
   const dryRun = Boolean(options.dryRun);
+  const platform = options.platform || process.platform;
   const shortcutPath = getDefaultStartupShortcutPath(options);
   if (!shortcutPath) {
     return {
       supported: false,
+      kind: null,
       removed: false,
       wouldRemove: false,
       dryRun,
@@ -746,10 +1286,13 @@ export async function removeStartupAutoStart(options = {}) {
     };
   }
 
+  const isMacPlist = platform === 'darwin' || shortcutPath.toLowerCase().endsWith('.plist');
+  const kind = isMacPlist ? 'macos-launchagent' : 'windows-startup';
   const exists = fsSync.existsSync(shortcutPath);
   if (!exists) {
     return {
       supported: true,
+      kind,
       removed: false,
       wouldRemove: false,
       dryRun,
@@ -769,6 +1312,7 @@ export async function removeStartupAutoStart(options = {}) {
 
   return {
     supported: true,
+    kind,
     removed: !dryRun,
     wouldRemove: dryRun,
     dryRun,
@@ -1379,13 +1923,22 @@ export async function uninstallAtelier(options = {}) {
     dryRun
   });
 
-  // 3b. Remove transparent Windows Startup auto-start shortcut if present
+  // 3b. Remove transparent sign-in auto-start entry (Windows Startup .lnk or macOS LaunchAgent .plist)
   const startupAutoStart = await removeStartupAutoStart({
     platform: options.platform,
     homeDir: options.homeDir,
     env: options.env,
     startupDir: options.startupDir,
     startupShortcutPath: options.startupShortcutPath,
+    dryRun
+  });
+
+  // 3c. Remove macOS launcher wrapper app (~/Applications/Antigravity Atelier.app) if present
+  const macLauncherApp = await removeMacLauncherApp({
+    platform: options.platform,
+    homeDir: options.homeDir,
+    macLauncherAppPath: options.macLauncherAppPath,
+    allowCustomLauncherPath: options.allowCustomLauncherPath,
     dryRun
   });
 
@@ -1433,6 +1986,7 @@ export async function uninstallAtelier(options = {}) {
     liveWindows,
     shortcuts,
     startupAutoStart,
+    macLauncherApp,
     configFile,
     watchLog,
     pluginDir

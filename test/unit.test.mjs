@@ -46,6 +46,7 @@ import {
   createSoundEngine,
 } from '../src/effects/sound-engine.mjs';
 import { parseInjectorArgs } from '../src/runtime/injector.mjs';
+import { getCandidateDevToolsPortFiles } from '../src/runtime/cdp-client.mjs';
 import {
   ATELIER_VERSION,
   ATELIER_STYLE_ID,
@@ -57,10 +58,20 @@ import {
 import {
   REMOTE_DEBUG_FLAG,
   STARTUP_SHORTCUT_NAME,
+  MACOS_LAUNCH_AGENT_LABEL,
+  MACOS_LAUNCH_AGENT_NAME,
+  MACOS_LAUNCHER_APP_NAME,
   addDebugFlagToArgs,
   stripDebugFlagFromArgs,
   createMockLnkBuffer,
   createStartupLnkBuffer,
+  createMacLaunchAgentPlist,
+  parseMacLaunchAgentPlist,
+  createMacLauncherInfoPlist,
+  createMacLauncherScript,
+  getMacLauncherAppStatus,
+  installMacLauncherApp,
+  removeMacLauncherApp,
   parseLnkBuffer,
   isAntigravityShortcutMeta,
   addDebugFlagToLnkBuffer,
@@ -1433,5 +1444,206 @@ test('sound engine: degrades safely without AudioContext and escalates effort cu
     } else {
       globalThis.window = prevWindow;
     }
+  }
+});
+
+/* -------------------------------------------------------------------------- */
+/* 9. Full macOS (darwin) Support: LaunchAgent, Launcher App, .command, UI    */
+/* -------------------------------------------------------------------------- */
+
+test('macOS support: CDP paths, LaunchAgent plist, Gatekeeper-safe launcher app, .command launchers, and lossless uninstall', async () => {
+  // 1. macOS DevToolsActivePort discovery paths
+  const darwinPortFiles = getCandidateDevToolsPortFiles({
+    platform: 'darwin',
+    homeDir: '/Users/testuser',
+    env: {},
+  });
+  assert.ok(darwinPortFiles.some((p) => p.replaceAll('\\', '/').endsWith('/Library/Application Support/Antigravity/DevToolsActivePort')));
+  assert.ok(darwinPortFiles.some((p) => p.replaceAll('\\', '/').endsWith('/Library/Application Support/Google/Antigravity/DevToolsActivePort')));
+
+  // 2. Root Atelier Setup.command exists with strictly LF line endings
+  const rootCmdBuf = await fs.readFile(path.join(ROOT_DIR, 'Atelier Setup.command'));
+  const rootCmdText = rootCmdBuf.toString('utf8');
+  assert.ok(rootCmdText.startsWith('#!/bin/sh\n'), 'Atelier Setup.command must start with POSIX LF shebang');
+  assert.equal(rootCmdBuf.includes(0x0d), false, 'Atelier Setup.command must not contain CRLF bytes');
+  assert.ok(rootCmdText.includes('src/cli/setup.mjs'));
+
+  // 3. LaunchAgent XML plist builder & parser (zero external URLs, XML escaping)
+  const plistXml = createMacLaunchAgentPlist({
+    nodePath: '/opt/homebrew/bin/node',
+    startScriptPath: "/Users/O'Brien & Co/.gemini/config/plugins/antigravity-atelier/src/cli/start.mjs",
+    workingDir: "/Users/O'Brien & Co/.gemini/config/plugins/antigravity-atelier",
+    logPath: "/Users/O'Brien & Co/.gemini/config/antigravity-atelier-watch.log",
+  });
+  assert.equal(/https?:\/\//i.test(plistXml), false, 'LaunchAgent plist must contain zero external URLs');
+  assert.ok(plistXml.includes('&amp;'), 'XML ampersand must be escaped');
+  assert.ok(plistXml.includes('&apos;'), 'XML apostrophe must be escaped');
+  const parsedPlist = parseMacLaunchAgentPlist(plistXml);
+  assert.equal(parsedPlist.isValid, true);
+  assert.equal(parsedPlist.label, MACOS_LAUNCH_AGENT_LABEL);
+  assert.equal(parsedPlist.targetPath, '/opt/homebrew/bin/node');
+  assert.equal(parsedPlist.runAtLoad, true);
+  assert.ok(parsedPlist.arguments.includes("O'Brien & Co"));
+
+  // 4. Pure launcher script & Info.plist helpers
+  const infoPlist = createMacLauncherInfoPlist({ version: ATELIER_VERSION, iconFile: 'Antigravity.icns' });
+  assert.ok(infoPlist.includes('<key>LSUIElement</key>'));
+  assert.ok(infoPlist.includes('<string>Antigravity.icns</string>'));
+  const launchSh = createMacLauncherScript({
+    nodePath: '/opt/homebrew/bin/node',
+    startScriptPath: '/Users/alice/.gemini/config/plugins/antigravity-atelier/src/cli/start.mjs',
+    antigravityAppPath: '/Applications/Antigravity.app',
+  });
+  assert.ok(launchSh.startsWith('#!/bin/sh\n'));
+  assert.equal(launchSh.includes('\r'), false);
+  assert.ok(launchSh.includes('/usr/bin/open -a "$TARGET_APP" --args'));
+  assert.ok(launchSh.includes(REMOTE_DEBUG_FLAG));
+
+  // 5. Full isolated macOS install -> status -> uninstall lifecycle
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'ag-atelier-macos-test-'));
+  try {
+    // Mock stock Antigravity.app with an icon to verify read-only icon copy and zero host mutation
+    const mockHostApp = path.join(tmpDir, 'HostApps', 'Antigravity.app');
+    const mockHostIconDir = path.join(mockHostApp, 'Contents', 'Resources');
+    await fs.mkdir(mockHostIconDir, { recursive: true });
+    const mockIconBytes = Buffer.from('icns-mock-payload', 'utf8');
+    const mockIconPath = path.join(mockHostIconDir, 'Antigravity.icns');
+    await fs.writeFile(mockIconPath, mockIconBytes);
+
+    const inst = await installAtelier({
+      platform: 'darwin',
+      homeDir: tmpDir,
+      antigravityAppPath: mockHostApp,
+      patchShortcuts: true,
+      enableStartup: true,
+      injectIfLive: false,
+      startWatcher: false,
+    });
+    assert.equal(inst.ok, true);
+    assert.equal(inst.platform, 'darwin');
+    assert.ok(inst.launcherPath.endsWith('Start Antigravity Atelier.command'));
+    assert.ok(inst.setupLauncherPath.endsWith('Atelier Setup.command'));
+
+    const startCmdBuf = await fs.readFile(inst.launcherPath);
+    assert.equal(startCmdBuf.includes(0x0d), false, 'macOS Start .command must be LF-only');
+    assert.ok(startCmdBuf.toString('utf8').startsWith('#!/bin/sh\n'));
+
+    // LaunchAgent created at ~/Library/LaunchAgents/com.antigravity.atelier.plist
+    assert.equal(inst.startupAutoStart.supported, true);
+    assert.equal(inst.startupAutoStart.kind, 'macos-launchagent');
+    assert.equal(inst.startupAutoStart.installed, true);
+    assert.ok(inst.startupAutoStart.path.endsWith(MACOS_LAUNCH_AGENT_NAME));
+
+    // Gatekeeper-safe wrapper created at ~/Applications/Antigravity Atelier.app
+    assert.equal(inst.macLauncherApp.supported, true);
+    assert.equal(inst.macLauncherApp.installed, true);
+    assert.equal(inst.macLauncherApp.copiedIcon, true);
+    assert.ok(inst.macLauncherApp.path.endsWith(MACOS_LAUNCHER_APP_NAME));
+    const copiedIcon = await fs.readFile(
+      path.join(inst.macLauncherApp.path, 'Contents', 'Resources', 'Antigravity.icns')
+    );
+    assert.equal(Buffer.compare(copiedIcon, mockIconBytes), 0);
+    const appLaunchBuf = await fs.readFile(
+      path.join(inst.macLauncherApp.path, 'Contents', 'MacOS', 'launch')
+    );
+    assert.equal(appLaunchBuf.includes(0x0d), false, 'macOS app launch script must be LF-only');
+    assert.ok(appLaunchBuf.toString('utf8').includes(REMOTE_DEBUG_FLAG));
+
+    // Status reflects macOS LaunchAgent + launcher app
+    const st = await getInstallStatus({
+      platform: 'darwin',
+      homeDir: tmpDir,
+      antigravityAppPath: mockHostApp,
+      skipCdp: true,
+    });
+    assert.equal(st.platform, 'darwin');
+    assert.equal(st.pluginInstalled, true);
+    assert.equal(st.startupAutoStart.enabled, true);
+    assert.equal(st.startupAutoStart.kind, 'macos-launchagent');
+    assert.equal(st.macLauncherApp.installed, true);
+    assert.equal(st.macLauncherApp.hasDebugFlag, true);
+
+    // Uninstall removes LaunchAgent, wrapper app, config, and plugin dir while leaving host Antigravity.app untouched
+    const un = await uninstallAtelier({
+      platform: 'darwin',
+      homeDir: tmpDir,
+      skipCdp: true,
+      dryRun: false,
+    });
+    assert.equal(un.ok, true);
+    assert.equal(un.startupAutoStart.removed, true);
+    assert.equal(un.macLauncherApp.removed, true);
+    assert.equal(un.pluginDir.removed, true);
+    assert.equal(un.configFile.removed, true);
+
+    const summary = formatUninstallSummary(un);
+    assert.ok(summary.includes('removed macOS launcher app'));
+    await assert.rejects(() => fs.stat(inst.startupAutoStart.path), { code: 'ENOENT' });
+    await assert.rejects(() => fs.stat(inst.macLauncherApp.path), { code: 'ENOENT' });
+    // Host Antigravity.app untouched byte-for-byte
+    assert.equal(Buffer.compare(await fs.readFile(mockIconPath), mockIconBytes), 0);
+
+    // Standalone status helpers confirm clean removal
+    const afterAppSt = await getMacLauncherAppStatus({ platform: 'darwin', homeDir: tmpDir });
+    assert.equal(afterAppSt.installed, false);
+    const noAppInstall = await installMacLauncherApp({ platform: 'linux', homeDir: tmpDir });
+    assert.equal(noAppInstall.supported, false);
+    const noAppRemove = await removeMacLauncherApp({ platform: 'linux', homeDir: tmpDir });
+    assert.equal(noAppRemove.supported, false);
+  } finally {
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('macOS support: Setup GUI server & compiled bundle handle darwin platform cleanly', async () => {
+  const bundle = buildInjectBundle({ rootDir: ROOT_DIR, config: { asciiScene: 'dragon' } });
+  assert.ok(bundle.includes('data-ag-platform'), 'Compiled bundle should tag host platform attribute');
+  assert.ok(
+    bundle.includes('data-ag-platform=\\"macos\\"') || bundle.includes('data-ag-platform="macos"'),
+    'Compiled bundle should include macOS floating settings slot CSS override'
+  );
+  assert.ok(DESTROY_EXPRESSION.includes('data-ag-platform'), 'DESTROY_EXPRESSION must remove data-ag-platform');
+
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'ag-atelier-setup-mac-test-'));
+  const { server, url, token } = await startSetupServer({
+    port: 0,
+    platform: 'darwin',
+    homeDir: tmpDir,
+    skipCdp: true,
+    openBrowser: false,
+  });
+
+  try {
+    const instRes = await fetch(`${url}api/install`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-atelier-setup-token': token,
+      },
+      body: JSON.stringify({ patchShortcuts: true, enableStartup: true, startWatcher: false }),
+    });
+    assert.equal(instRes.status, 200);
+    const instJson = await instRes.json();
+    assert.equal(instJson.status.platform, 'darwin');
+    assert.equal(instJson.status.macLauncherApp.installed, true);
+    assert.equal(instJson.status.startupAutoStart.enabled, true);
+    assert.equal(instJson.status.startupAutoStart.kind, 'macos-launchagent');
+
+    const unRes = await fetch(`${url}api/uninstall`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-atelier-setup-token': token,
+      },
+      body: '{}',
+    });
+    assert.equal(unRes.status, 200);
+    const unJson = await unRes.json();
+    assert.equal(unJson.status.pluginInstalled, false);
+    assert.equal(unJson.status.macLauncherApp.installed, false);
+    assert.equal(unJson.status.startupAutoStart.enabled, false);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    await fs.rm(tmpDir, { recursive: true, force: true });
   }
 });

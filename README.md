@@ -9,6 +9,7 @@
 <a href="#-features"><img src="https://readme-typing-svg.demolab.com?font=Cormorant+Garamond&weight=600&size=24&duration=3200&pause=1100&color=A494F6&center=true&vCenter=true&width=680&lines=Three+living+3D+ASCII+worlds+inside+your+workspace.;Translucent+liquid+glass%2C+effortless+readability.;Zero+RPC%2C+zero+host+patches%2C+zero+ban+risk.;One+click+to+install.+One+click+back+to+stock." alt="Three living 3D ASCII worlds inside your workspace." /></a>
 
 ![Windows](https://img.shields.io/badge/Windows-10_/_11-4b5378?style=for-the-badge&logo=windows&logoColor=white)
+![macOS](https://img.shields.io/badge/macOS-12+-4b5378?style=for-the-badge&logo=apple&logoColor=white)
 ![Node.js](https://img.shields.io/badge/Node.js-22+-3f5e5a?style=for-the-badge&logo=nodedotjs&logoColor=white)
 ![WebGL2](https://img.shields.io/badge/WebGL2-GLSL-5a5182?style=for-the-badge&logo=webgl&logoColor=white)
 ![Zero Dependencies](https://img.shields.io/badge/Dependencies-Zero-2c6b7a?style=for-the-badge)
@@ -40,12 +41,12 @@ Built on pure Node.js ESM (`>= 22.0.0`) with **zero external npm dependencies**,
 <td width="50%" valign="top">
 
 <img src="docs/readme/icons/milkyway.svg" width="22" align="top" alt="" /> **3D WebGL2 ASCII Scenes**<br/>
-<sub>Milky Way (crescent moon, aurora, campfire tent), calm Underwater reef (manta ray, jellyfish, coral arch), sunlit Beach (lagoon, sailboat, palms), and Off studio carbon.</sub>
+<sub>Milky Way (crescent moon, aurora, campfire tent), calm Underwater reef (manta ray, jellyfish, coral arch), sunlit Beach (lagoon, sailboat, palms), misty Jade Dragon mountain village, and Off studio carbon.</sub>
 
 <br/>
 
-<img src="docs/readme/icons/glass.svg" width="22" align="top" alt="" /> **Scene-Driven Liquid Glass**<br/>
-<sub>The active scene drives the full palette, optical frosted glass message boxes across Milky Way, Underwater, and Beach (toggleable in Settings), syntax highlighting, and WCAG AA contrast.</sub>
+<img src="docs/readme/icons/glass.svg" width="22" align="top" alt="" /> **Scene-Driven Liquid Glass & Astral Audio**<br/>
+<sub>The active scene drives the full palette, optical frosted glass message boxes across all scenes (toggleable with adjustable opacity), plus a 100% offline CC0 astral &amp; crystalline sound bank with escalating Effort cues and a seamless Cosmos stream.</sub>
 
 <br/>
 
@@ -61,7 +62,7 @@ Built on pure Node.js ESM (`>= 22.0.0`) with **zero external npm dependencies**,
 <td width="50%" valign="top">
 
 <img src="docs/readme/icons/wizard.svg" width="22" align="top" alt="" /> **Local GUI Setup Wizard**<br/>
-<sub>Double-click <code>Atelier Setup.cmd</code> for a clean <code>127.0.0.1</code> browser installer with 1-click setup, lossless shortcut patching, watcher toggle, and live Antigravity status.</sub>
+<sub>Double-click <code>Atelier Setup.cmd</code> (Windows) or <code>Atelier Setup.command</code> (macOS) for a clean <code>127.0.0.1</code> browser installer with 1-click setup, Windows shortcut patching or macOS launcher app creation, sign-in auto-start, and live status.</sub>
 
 <br/>
 
@@ -87,18 +88,22 @@ Built on pure Node.js ESM (`>= 22.0.0`) with **zero external npm dependencies**,
 ## <img src="docs/readme/icons/download.svg" width="30" align="top" alt="" /> Quick Setup
 
 > [!TIP]
-> Requires **Windows 10/11** and **Node.js 22+**. No `npm install` step — zero third-party dependencies.
+> Requires **Windows 10/11** or **macOS 12+** and **Node.js 22+**. No `npm install` step — zero third-party dependencies.
 
 **1.** Clone or download this repository:
 
-```powershell
+```sh
 git clone https://github.com/GL1NoMe5/antigravity-atelier.git
 cd antigravity-atelier
 ```
 
-**2.** Double-click **`Atelier Setup.cmd`** (or run `npm run setup`) to launch the local `127.0.0.1` Setup & Uninstall Wizard in your browser.
+**2.** Launch the local `127.0.0.1` Setup & Uninstall Wizard:
+- **Windows:** Double-click **`Atelier Setup.cmd`** (or run `npm run setup`).
+- **macOS:** Double-click **`Atelier Setup.command`** (or run `npm run setup`).
 
-**3.** Click **Install & Start Atelier** — shortcuts are patched losslessly with backup, a transparent Windows Startup entry keeps the lightweight watcher alive across reboots (visible in Task Manager → Startup Apps), and Atelier re-attaches automatically every time Antigravity opens.
+**3.** Click **Install & Start Atelier**:
+- **Windows:** Shortcuts are patched losslessly with backup, and a transparent Windows Startup entry keeps the lightweight watcher alive across reboots (visible in Task Manager → Startup Apps).
+- **macOS:** Creates a Gatekeeper-safe **`~/Applications/Antigravity Atelier.app`** launcher wrapper (never touches `/Applications/Antigravity.app` or its code signature) and adds a transparent `LaunchAgent` (`~/Library/LaunchAgents/com.antigravity.atelier.plist`) so Atelier survives reboots. Quit Antigravity (`Cmd+Q`) and open **Antigravity Atelier** from `~/Applications` or Spotlight.
 
 <details>
 <summary><b>CLI Commands & Interactive Visual Workbench</b></summary>
@@ -136,7 +141,7 @@ npm run stop:atelier
 # 1-click lossless revert to stock Antigravity UI (supports --dry-run)
 node src/cli/remove.mjs
 
-# Run all 28 security invariant and unit tests
+# Run all security invariant and unit tests
 node --test test/security-invariants.test.mjs test/unit.test.mjs
 ```
 
@@ -174,8 +179,8 @@ node --test test/security-invariants.test.mjs test/unit.test.mjs
 
 <table>
 <tr>
-<td align="center" width="25%"><img src="docs/readme/icons/wizard.svg" width="52" alt="" /><br/><b>1. Run Setup</b><br/><sub>double-click <code>Atelier Setup.cmd</code></sub></td>
-<td align="center" width="25%"><img src="docs/readme/icons/milkyway.svg" width="52" alt="" /><br/><b>2. Pick a World</b><br/><sub>Milky Way, Underwater, Beach, or Off</sub></td>
+<td align="center" width="25%"><img src="docs/readme/icons/wizard.svg" width="52" alt="" /><br/><b>1. Run Setup</b><br/><sub><code>Atelier Setup.cmd</code> / <code>.command</code></sub></td>
+<td align="center" width="25%"><img src="docs/readme/icons/milkyway.svg" width="52" alt="" /><br/><b>2. Pick a World</b><br/><sub>Milky Way, Underwater, Beach, Jade Dragon, or Off</sub></td>
 <td align="center" width="25%"><img src="docs/readme/icons/slider.svg" width="52" alt="" /><br/><b>3. Dial Reasoning</b><br/><sub>Frost, Liquid, Vapor, or Cosmos Ultra</sub></td>
 <td align="center" width="25%"><img src="docs/readme/icons/revert.svg" width="52" alt="" /><br/><b>4. Revert Anytime</b><br/><sub>1-click lossless restore to stock UI</sub></td>
 </tr>
@@ -201,7 +206,8 @@ Everything stays local inside your user profile:
 <li>Plugin copy: <code>~/.gemini/config/plugins/antigravity-atelier</code></li>
 <li>User config: <code>~/.gemini/config/antigravity-atelier.json</code> (<code>0600</code> permissions)</li>
 <li>Watcher log: <code>~/.gemini/config/antigravity-atelier-watch.log</code></li>
-<li>Sign-in auto-start (optional, Windows): <code>%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\Antigravity Atelier.lnk</code></li>
+<li>Sign-in auto-start (optional): <code>%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\Antigravity Atelier.lnk</code> (Windows) or <code>~/Library/LaunchAgents/com.antigravity.atelier.plist</code> (macOS)</li>
+<li>macOS launcher wrapper (optional): <code>~/Applications/Antigravity Atelier.app</code> (never modifies <code>/Applications/Antigravity.app</code>)</li>
 </ul>
 All of them are cleanly removed when you uninstall.
 </details>
@@ -209,7 +215,7 @@ All of them are cleanly removed when you uninstall.
 <details>
 <summary><b>How do I restore the stock Antigravity UI?</b></summary>
 <br/>
-Open <b>Settings → Uninstall &amp; restore stock → Yes, restore</b> inside Antigravity, click <b>Uninstall &amp; Restore Stock</b> inside <code>Atelier Setup.cmd</code>, or run <code>node src/cli/remove.mjs</code>. All injected styles and observers tear down immediately without restarting your window, and your original <code>.lnk</code> shortcuts are restored byte-for-byte.
+Open <b>Settings → Uninstall &amp; restore stock → Yes, restore</b> inside Antigravity, click <b>Uninstall &amp; Restore Stock</b> inside <code>Atelier Setup.cmd</code> / <code>Atelier Setup.command</code>, or run <code>node src/cli/remove.mjs</code>. All injected styles and observers tear down immediately without restarting your window, Windows <code>.lnk</code> shortcuts are restored byte-for-byte, and macOS LaunchAgent + launcher app entries are removed cleanly.
 </details>
 
 <details>

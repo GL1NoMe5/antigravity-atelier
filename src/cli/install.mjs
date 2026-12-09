@@ -21,16 +21,39 @@ import { discoverCdpEndpoint, listPageTargets } from '../runtime/cdp-client.mjs'
 import { injectOnce } from '../runtime/injector.mjs';
 import { startAtelierWatcher } from './start.mjs';
 import {
+  createMacLauncherScript,
   discoverAntigravityShortcuts,
   getDefaultLockFilePath,
   getDefaultPluginDir,
+  getMacLauncherAppStatus,
   getStartupAutoStartStatus,
+  installMacLauncherApp,
   installStartupAutoStart,
   parseLnkBuffer,
   patchShortcutsWithDebugFlag,
   REMOTE_DEBUG_FLAG,
+  removeMacLauncherApp,
   removeStartupAutoStart
 } from '../runtime/uninstall.mjs';
+
+function escapePosixSingleQuoted(value) {
+  return `'${String(value ?? '').replaceAll("'", "'\\''")}'`;
+}
+
+function buildPosixCommandScript(nodePath, scriptPath, extraArgs = '"$@"') {
+  const nodeDir = path.posix.dirname(String(nodePath).replaceAll('\\', '/'));
+  return [
+    '#!/bin/sh',
+    'set -eu',
+    `export PATH=${escapePosixSingleQuoted(`${nodeDir}:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin`)}:"$PATH"`,
+    `NODE_BIN=${escapePosixSingleQuoted(nodePath)}`,
+    'if [ ! -x "$NODE_BIN" ]; then',
+    '  NODE_BIN="$(command -v node || true)"',
+    'fi',
+    `exec "$NODE_BIN" ${escapePosixSingleQuoted(scriptPath)} ${extraArgs}`,
+    ''
+  ].join('\n');
+}
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -130,6 +153,7 @@ async function copyTree(srcPath, destPath) {
  * }} [options]
  */
 export async function getInstallStatus(options = {}) {
+  const platform = options.platform || process.platform;
   const homeDir = options.homeDir || os.homedir();
   const configPath =
     options.configPath ||
@@ -207,11 +231,18 @@ export async function getInstallStatus(options = {}) {
   }
 
   const startupAutoStart = await getStartupAutoStartStatus({
-    platform: options.platform,
+    platform,
     homeDir,
     env: options.env,
     startupDir: options.startupDir,
     startupShortcutPath: options.startupShortcutPath
+  });
+
+  const macLauncherApp = await getMacLauncherAppStatus({
+    platform,
+    homeDir,
+    macLauncherAppPath: options.macLauncherAppPath,
+    antigravityAppPath: options.antigravityAppPath
   });
 
   const rawWatcherPid = Number(watcherLock?.pid);
@@ -220,6 +251,7 @@ export async function getInstallStatus(options = {}) {
 
   return {
     version: ATELIER_VERSION,
+    platform,
     pluginInstalled,
     pluginDir,
     configExists,
@@ -230,6 +262,7 @@ export async function getInstallStatus(options = {}) {
     lockFilePath,
     shortcuts,
     startupAutoStart,
+    macLauncherApp,
     cdp
   };
 }
@@ -253,6 +286,8 @@ export async function getInstallStatus(options = {}) {
  */
 export async function installAtelier(options = {}) {
   const dryRun = Boolean(options.dryRun);
+  const platform = options.platform || process.platform;
+  const isWin = platform === 'win32';
   const rootDir = options.rootDir ? path.resolve(options.rootDir) : DEFAULT_ROOT_DIR;
   const homeDir = options.homeDir || os.homedir();
   const pluginDir = path.resolve(options.pluginDir || getDefaultPluginDir({ homeDir }));
@@ -263,6 +298,12 @@ export async function installAtelier(options = {}) {
       : getDefaultConfigPath());
 
   const deployedFiles = [];
+  const startScriptPath = path.join(pluginDir, 'src', 'cli', 'start.mjs');
+  const setupScriptPath = path.join(pluginDir, 'src', 'cli', 'setup.mjs');
+  const launcherExt = isWin ? '.cmd' : '.command';
+  const launcherPath = path.join(pluginDir, `Start Antigravity Atelier${launcherExt}`);
+  const setupLauncherPath = path.join(pluginDir, `Atelier Setup${launcherExt}`);
+  const macAppLaunchCmdPath = path.join(pluginDir, 'Launch Antigravity with Atelier.command');
 
   if (!dryRun) {
     await fs.mkdir(pluginDir, { recursive: true, mode: 0o700 });
@@ -279,6 +320,7 @@ export async function installAtelier(options = {}) {
     const manifest = {
       name: 'antigravity-atelier',
       version: ATELIER_VERSION,
+      platform,
       installedAt: new Date().toISOString(),
       sourceDir: rootDir,
       debugFlag: REMOTE_DEBUG_FLAG,
@@ -288,38 +330,59 @@ export async function installAtelier(options = {}) {
     await fs.writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
     deployedFiles.push(manifestPath);
 
-    const launcherPath = path.join(pluginDir, 'Start Antigravity Atelier.cmd');
-    const startScriptPath = path.join(pluginDir, 'src', 'cli', 'start.mjs');
-    const launcherContent = [
-      '@echo off',
-      'setlocal',
-      `node "${startScriptPath}" %*`,
-      ''
-    ].join('\r\n');
-    await fs.writeFile(launcherPath, launcherContent, 'utf8');
-    deployedFiles.push(launcherPath);
+    if (isWin) {
+      const launcherContent = [
+        '@echo off',
+        'setlocal',
+        `node "${startScriptPath}" %*`,
+        ''
+      ].join('\r\n');
+      await fs.writeFile(launcherPath, launcherContent, 'utf8');
+      deployedFiles.push(launcherPath);
 
-    const setupCmdPath = path.join(pluginDir, 'Atelier Setup.cmd');
-    const setupScriptPath = path.join(pluginDir, 'src', 'cli', 'setup.mjs');
-    const setupCmdContent = [
-      '@echo off',
-      'setlocal',
-      'title Antigravity Atelier Setup',
-      `node "${setupScriptPath}" %*`,
-      'if errorlevel 1 pause',
-      ''
-    ].join('\r\n');
-    await fs.writeFile(setupCmdPath, setupCmdContent, 'utf8');
-    deployedFiles.push(setupCmdPath);
+      const setupCmdContent = [
+        '@echo off',
+        'setlocal',
+        'title Antigravity Atelier Setup',
+        `node "${setupScriptPath}" %*`,
+        'if errorlevel 1 pause',
+        ''
+      ].join('\r\n');
+      await fs.writeFile(setupLauncherPath, setupCmdContent, 'utf8');
+      deployedFiles.push(setupLauncherPath);
+    } else {
+      const nodePath = path.resolve(options.nodePath || process.execPath);
+      const startCmdContent = buildPosixCommandScript(nodePath, startScriptPath);
+      await fs.writeFile(launcherPath, startCmdContent, { encoding: 'utf8', mode: 0o755 });
+      try { await fs.chmod(launcherPath, 0o755); } catch {}
+      deployedFiles.push(launcherPath);
+
+      const setupCmdContent = buildPosixCommandScript(nodePath, setupScriptPath);
+      await fs.writeFile(setupLauncherPath, setupCmdContent, { encoding: 'utf8', mode: 0o755 });
+      try { await fs.chmod(setupLauncherPath, 0o755); } catch {}
+      deployedFiles.push(setupLauncherPath);
+
+      if (platform === 'darwin') {
+        const launchAppScript = createMacLauncherScript({
+          nodePath,
+          startScriptPath,
+          antigravityAppPath: options.antigravityAppPath
+        });
+        await fs.writeFile(macAppLaunchCmdPath, launchAppScript, { encoding: 'utf8', mode: 0o755 });
+        try { await fs.chmod(macAppLaunchCmdPath, 0o755); } catch {}
+        deployedFiles.push(macAppLaunchCmdPath);
+      }
+    }
   } else {
     for (const rel of DEPLOY_ENTRIES) {
       deployedFiles.push(path.join(pluginDir, rel));
     }
-    deployedFiles.push(path.join(pluginDir, 'Start Antigravity Atelier.cmd'));
-    deployedFiles.push(path.join(pluginDir, 'Atelier Setup.cmd'));
+    deployedFiles.push(launcherPath);
+    deployedFiles.push(setupLauncherPath);
+    if (platform === 'darwin') {
+      deployedFiles.push(macAppLaunchCmdPath);
+    }
   }
-
-  const launcherPath = path.join(pluginDir, 'Start Antigravity Atelier.cmd');
 
   // Ensure config file exists while preserving any existing user customization
   const configExisted = fsSync.existsSync(configPath);
@@ -334,7 +397,7 @@ export async function installAtelier(options = {}) {
     const backupDir = path.join(pluginDir, 'backups');
     const res = await patchShortcutsWithDebugFlag({
       shortcutPaths: options.shortcutPaths,
-      platform: options.platform,
+      platform,
       homeDir,
       env: options.env,
       backupDir,
@@ -343,12 +406,42 @@ export async function installAtelier(options = {}) {
     shortcutsReport = { ...res, skipped: false };
   }
 
-  // Configure transparent Windows Startup auto-start shortcut (%APPDATA%\...\Startup\Antigravity Atelier.lnk)
+  // On macOS, create a Gatekeeper-safe ~/Applications/Antigravity Atelier.app wrapper
+  // that starts the watcher and opens stock Antigravity.app with --remote-debugging-port=0
+  let macLauncherApp = { supported: false, installed: false, wouldInstall: false, skipped: true, path: null };
+  if (platform === 'darwin' || options.macLauncherAppPath) {
+    if (options.patchShortcuts !== false) {
+      const res = await installMacLauncherApp({
+        pluginDir,
+        startScriptPath,
+        nodePath: options.nodePath,
+        version: ATELIER_VERSION,
+        platform,
+        homeDir,
+        macLauncherAppPath: options.macLauncherAppPath,
+        antigravityAppPath: options.antigravityAppPath,
+        dryRun
+      });
+      macLauncherApp = { ...res, skipped: false };
+    } else {
+      const removed = await removeMacLauncherApp({
+        platform,
+        homeDir,
+        macLauncherAppPath: options.macLauncherAppPath,
+        dryRun
+      });
+      macLauncherApp = { ...removed, installed: false, skipped: true };
+    }
+  }
+
+  // Configure transparent sign-in auto-start (Windows Startup .lnk or macOS LaunchAgent .plist)
   let startupAutoStart;
   if (options.enableStartup !== false) {
     startupAutoStart = await installStartupAutoStart({
       pluginDir,
-      platform: options.platform,
+      startScriptPath,
+      nodePath: options.nodePath,
+      platform,
       homeDir,
       env: options.env,
       startupDir: options.startupDir,
@@ -357,7 +450,7 @@ export async function installAtelier(options = {}) {
     });
   } else {
     const removed = await removeStartupAutoStart({
-      platform: options.platform,
+      platform,
       homeDir,
       env: options.env,
       startupDir: options.startupDir,
@@ -401,13 +494,16 @@ export async function installAtelier(options = {}) {
   return {
     ok: true,
     dryRun,
+    platform,
     version: ATELIER_VERSION,
     pluginDir,
     launcherPath,
+    setupLauncherPath,
     deployedFiles,
     configPath,
     configCreated: !configExisted && !dryRun,
     shortcuts: shortcutsReport,
+    macLauncherApp,
     startupAutoStart,
     liveInjection,
     watcherStart
@@ -429,6 +525,12 @@ function printHumanStatus(status) {
     `  Auto-start:   ${startupLine}`,
     `  Loopback CDP: ${status.cdp.active ? `Connected on 127.0.0.1:${status.cdp.port} (${status.cdp.windowCount} window(s))` : 'Waiting for Antigravity with remote debugging enabled'}`
   ];
+
+  if (status.macLauncherApp?.supported) {
+    lines.push(
+      `  macOS App:    ${status.macLauncherApp.installed ? `Ready -> ${status.macLauncherApp.path}` : 'Not installed'}`
+    );
+  }
 
   if (status.shortcuts.length > 0) {
     lines.push('  Shortcuts:');
@@ -454,10 +556,20 @@ function printHumanInstall(report) {
     `  Config file:  ${report.configPath}`
   ];
 
-  if (!report.shortcuts.skipped) {
+  if (!report.shortcuts.skipped && report.platform !== 'darwin') {
     lines.push(
       `  Shortcuts:    updated ${report.shortcuts.patchedCount} of ${report.shortcuts.scanned} (${REMOTE_DEBUG_FLAG})`
     );
+  }
+
+  if (report.macLauncherApp && report.macLauncherApp.supported) {
+    if (report.macLauncherApp.installed) {
+      lines.push(`  macOS App:    ready -> ${report.macLauncherApp.path}`);
+    } else if (report.macLauncherApp.wouldInstall) {
+      lines.push(`  macOS App:    would create -> ${report.macLauncherApp.path}`);
+    } else if (report.macLauncherApp.removed) {
+      lines.push('  macOS App:    removed');
+    }
   }
 
   if (report.startupAutoStart && report.startupAutoStart.supported) {
@@ -466,7 +578,7 @@ function printHumanInstall(report) {
     } else if (report.startupAutoStart.wouldInstall) {
       lines.push(`  Auto-start:   would enable -> ${report.startupAutoStart.path}`);
     } else if (report.startupAutoStart.removed) {
-      lines.push('  Auto-start:   disabled (Startup shortcut removed)');
+      lines.push('  Auto-start:   disabled (auto-start entry removed)');
     }
   }
 
@@ -481,9 +593,15 @@ function printHumanInstall(report) {
       `  Live CDP:     active in ${report.liveInjection.injectedCount} open window(s) (127.0.0.1:${report.liveInjection.port})`
     );
   } else if (!report.dryRun) {
-    lines.push(
-      '  Next step:    relaunch Antigravity via its shortcut and run `npm run start:atelier` (or open Start Antigravity Atelier.cmd).'
-    );
+    if (report.platform === 'darwin') {
+      lines.push(
+        '  Next step:    quit Antigravity (Cmd+Q) and open "Antigravity Atelier" from ~/Applications or Spotlight (or run `open -a "Antigravity" --args --remote-debugging-port=0`).'
+      );
+    } else {
+      lines.push(
+        '  Next step:    relaunch Antigravity via its shortcut and run `npm run start:atelier` (or open Start Antigravity Atelier.cmd).'
+      );
+    }
   }
 
   lines.push('  Revert:       run `node src/cli/remove.mjs` or click "Uninstall & restore stock" in Settings.');

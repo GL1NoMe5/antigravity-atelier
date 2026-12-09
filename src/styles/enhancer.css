@@ -360,6 +360,11 @@ html[data-ag-atelier="1"][data-ag-scene="dragon"] {
   z-index: var(--at-z-popover);
 }
 
+/* macOS traffic lights live on the physical top-left, so the fallback floating slot sits cleanly on the top-right */
+[data-ag-atelier="1"][data-ag-platform="macos"] .at-live-settings-slot.at-floating-settings-slot {
+  right: 16px;
+}
+
 [data-ag-atelier="1"] .at-live-settings-slot .at-settings-trigger {
   height: 22px;
   padding: 0 8px;

@@ -63,7 +63,13 @@ export function formatUninstallSummary(report) {
     ? `reverted ${report.liveWindows.revertedTargets} open window(s) live without restart`
     : 'no active CDP windows attached';
 
-  const shortcutStatus = `cleaned ${report.shortcuts.revertedCount} of ${report.shortcuts.scanned} shortcut(s)`;
+  const shortcutStatus = report.macLauncherApp?.supported
+    ? report.macLauncherApp.removed
+      ? `removed macOS launcher app (${report.macLauncherApp.path})`
+      : report.macLauncherApp.wouldRemove
+        ? `would remove macOS launcher app (${report.macLauncherApp.path})`
+        : 'macOS launcher app not present'
+    : `cleaned ${report.shortcuts.revertedCount} of ${report.shortcuts.scanned} shortcut(s)`;
 
   const startupStatus = report.startupAutoStart?.removed
     ? `removed (${report.startupAutoStart.path})`

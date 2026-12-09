@@ -148,10 +148,13 @@ export async function startSetupServer(options = {}) {
 
   const envOpts = {
     rootDir,
+    platform: options.platform,
     homeDir: options.homeDir,
     shortcutPaths: options.shortcutPaths,
     startupDir: options.startupDir,
     startupShortcutPath: options.startupShortcutPath,
+    macLauncherAppPath: options.macLauncherAppPath,
+    antigravityAppPath: options.antigravityAppPath,
     skipCdp: Boolean(options.skipCdp)
   };
 
@@ -194,10 +197,13 @@ export async function startSetupServer(options = {}) {
         if (pathname === '/api/install') {
           const report = await installAtelier({
             rootDir,
+            platform: options.platform,
             homeDir: options.homeDir,
             shortcutPaths: options.shortcutPaths,
             startupDir: options.startupDir,
             startupShortcutPath: options.startupShortcutPath,
+            macLauncherAppPath: options.macLauncherAppPath,
+            antigravityAppPath: options.antigravityAppPath,
             patchShortcuts: body.patchShortcuts !== false,
             enableStartup: body.enableStartup !== false,
             injectIfLive: !options.skipCdp,
@@ -228,10 +234,12 @@ export async function startSetupServer(options = {}) {
 
         if (pathname === '/api/uninstall') {
           const report = await uninstallAtelier({
+            platform: options.platform,
             homeDir: options.homeDir,
             shortcutPaths: options.shortcutPaths,
             startupDir: options.startupDir,
             startupShortcutPath: options.startupShortcutPath,
+            macLauncherAppPath: options.macLauncherAppPath,
             skipCdp: Boolean(options.skipCdp),
             dryRun: false
           });
@@ -296,7 +304,8 @@ async function runCli() {
       [
         'Antigravity Atelier — Local GUI Setup Wizard',
         'Usage:',
-        '  Atelier Setup.cmd',
+        '  Atelier Setup.cmd      (Windows)',
+        '  Atelier Setup.command  (macOS)',
         '  npm run setup',
         '  node src/cli/setup.mjs [--port=N] [--no-open]',
         ''
