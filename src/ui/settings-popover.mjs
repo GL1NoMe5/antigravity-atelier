@@ -13,7 +13,8 @@ import { createIcon, createLogoMark } from './icons.mjs';
 const SCENE_CARDS = Object.freeze([
   { id: 'underwater', label: 'Underwater', fullLabel: 'Underwater' },
   { id: 'beach', label: 'Beach', fullLabel: 'Beach' },
-  { id: 'milkyway', label: 'Milky Way', fullLabel: 'Milky Way' }
+  { id: 'milkyway', label: 'Milky Way', fullLabel: 'Milky Way' },
+  { id: 'dragon', label: 'Jade Dragon', fullLabel: 'Jade Dragon' }
 ]);
 
 const THUMB_W = 224;
@@ -83,6 +84,18 @@ const ALPINE_PINES_RIGHT = Object.freeze([
   [162, 114, 10, 4.8], [171, 111, 13, 5.8], [181, 107, 16, 6.8], [192, 104, 19, 7.8],
   [203, 101, 22, 8.8], [214, 98, 19, 8]
 ]);
+
+const DRAGON_SAMPLES = 72;
+const DRAGON_SPINE = Array.from({ length: DRAGON_SAMPLES + 1 }, () => ({
+  x: 0,
+  y: 0,
+  z: 0,
+  r: 0,
+  tx: 0,
+  ty: 0,
+  px: 0,
+  py: 0
+}));
 
 let instanceCounter = 0;
 
@@ -900,11 +913,910 @@ function drawMilkyWayDynamic(ctx, w, h, t) {
   }
 }
 
+/* ---------- Scene 4: Jade Dragon (Misty Daylight Mountains, Village, Bridges, Stairs & Mythic Dragon) ---------- */
+
+function drawSoftCloudPuff(ctx, cx, cy, rx, ry, r, g, b, alpha) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.scale(1, ry / rx);
+  const grad = ctx.createRadialGradient(0, 0, rx * 0.08, 0, 0, rx);
+  grad.addColorStop(0, `rgba(${r}, ${g}, ${b}, ${alpha.toFixed(3)})`);
+  grad.addColorStop(0.54, `rgba(${r}, ${g}, ${b}, ${(alpha * 0.48).toFixed(3)})`);
+  grad.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`);
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.arc(0, 0, rx, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawChineseHouse(ctx, cx, baseY, bw, bh, tiers = 1) {
+  const halfW = bw * 0.5;
+
+  // Carved stone terrace plinth rooted into mountain rock
+  ctx.fillStyle = '#2B4B43';
+  ctx.fillRect(cx - halfW - 1.6, baseY - 0.8, bw + 3.2, 2.8);
+  ctx.fillStyle = 'rgba(218, 232, 225, 0.52)';
+  ctx.fillRect(cx - halfW - 1.6, baseY - 1.0, bw + 3.2, 0.65);
+
+  // Warm stone/plaster walls (lit left face, shaded right face)
+  const wallTop = baseY - bh;
+  ctx.fillStyle = '#E5DCC6';
+  ctx.fillRect(cx - halfW, wallTop, bw * 0.60, bh);
+  ctx.fillStyle = '#BFB498';
+  ctx.fillRect(cx + halfW - bw * 0.40, wallTop, bw * 0.40, bh);
+
+  // Dark timber corner columns & eave beam
+  ctx.fillStyle = '#24322E';
+  ctx.fillRect(cx - halfW + 0.5, wallTop, 0.8, bh);
+  ctx.fillRect(cx + halfW - 1.3, wallTop, 0.8, bh);
+  ctx.fillRect(cx - halfW, wallTop, bw, 0.9);
+
+  // Cozy warm amber lantern window glow
+  const glowX = cx - bw * 0.08;
+  const glowY = wallTop + bh * 0.56;
+  const lanternHalo = ctx.createRadialGradient(glowX, glowY, 0.2, glowX, glowY, 3.6);
+  lanternHalo.addColorStop(0, 'rgba(255, 206, 108, 0.72)');
+  lanternHalo.addColorStop(0.55, 'rgba(244, 168, 64, 0.22)');
+  lanternHalo.addColorStop(1, 'rgba(244, 168, 64, 0)');
+  ctx.fillStyle = lanternHalo;
+  ctx.beginPath();
+  ctx.arc(glowX, glowY, 3.6, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#FFCE70';
+  ctx.fillRect(glowX - 0.95, glowY - 0.85, 1.9, 1.7);
+
+  // Graceful upturned dark charcoal-slate pagoda roof (concave swept eaves)
+  const drawTierRoof = (ry, rw, rh) => {
+    const hw = rw * 0.5;
+    ctx.fillStyle = '#192B29';
+    ctx.beginPath();
+    ctx.moveTo(cx - hw - 2.8, ry - 0.9);
+    ctx.quadraticCurveTo(cx - hw * 0.58, ry + 0.65, cx - hw * 0.24, ry - rh);
+    ctx.lineTo(cx + hw * 0.24, ry - rh);
+    ctx.quadraticCurveTo(cx + hw * 0.58, ry + 0.65, cx + hw + 2.8, ry - 0.9);
+    ctx.quadraticCurveTo(cx, ry + 1.15, cx - hw - 2.8, ry - 0.9);
+    ctx.closePath();
+    ctx.fill();
+
+    // Subtle cool silver-slate roof ridge highlight
+    ctx.strokeStyle = 'rgba(204, 224, 218, 0.58)';
+    ctx.lineWidth = 0.6;
+    ctx.beginPath();
+    ctx.moveTo(cx - hw * 0.26, ry - rh + 0.2);
+    ctx.lineTo(cx + hw * 0.26, ry - rh + 0.2);
+    ctx.stroke();
+  };
+
+  drawTierRoof(wallTop + 0.6, bw, Math.max(2.6, bh * 0.48));
+
+  if (tiers >= 2) {
+    const upperW = bw * 0.68;
+    const upperH = bh * 0.62;
+    const upperTop = wallTop - bh * 0.36 - upperH;
+    ctx.fillStyle = '#5B2E26';
+    ctx.fillRect(cx - upperW * 0.44, upperTop, upperW * 0.88, upperH);
+    ctx.fillStyle = '#FFD47C';
+    ctx.fillRect(cx - 0.9, upperTop + upperH * 0.36, 1.8, 1.6);
+    drawTierRoof(upperTop + 0.5, upperW + 1.4, 3.1);
+
+    // Delicate gilded spire finial
+    ctx.strokeStyle = '#DFAD42';
+    ctx.lineWidth = 0.85;
+    ctx.beginPath();
+    ctx.moveTo(cx, upperTop - 2.4);
+    ctx.lineTo(cx, upperTop - 5.2);
+    ctx.stroke();
+  }
+}
+
+function drawStoneStairPath(ctx, points) {
+  if (points.length < 2) return;
+
+  // Carved stone mountain path bed anchored tightly to cliffside
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = 'rgba(14, 38, 33, 0.62)';
+  ctx.lineWidth = 2.9;
+  ctx.beginPath();
+  for (let i = 0; i < points.length; i += 1) {
+    const [px, py] = points[i];
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.stroke();
+
+  ctx.strokeStyle = 'rgba(176, 198, 190, 0.42)';
+  ctx.lineWidth = 1.65;
+  ctx.stroke();
+
+  // Crisp repeating horizontal limestone stair treads & shadowed risers
+  for (let seg = 0; seg < points.length - 1; seg += 1) {
+    const [x0, y0] = points[seg];
+    const [x1, y1] = points[seg + 1];
+    const dist = Math.hypot(x1 - x0, y1 - y0);
+    const steps = Math.max(3, Math.floor(dist / 2.05));
+    for (let k = 0; k <= steps; k += 1) {
+      const f = k / steps;
+      const sx = x0 + (x1 - x0) * f;
+      const sy = y0 + (y1 - y0) * f;
+      ctx.fillStyle = 'rgba(12, 34, 29, 0.68)';
+      ctx.fillRect(sx - 1.3, sy + 0.3, 2.6, 0.7);
+      ctx.fillStyle = 'rgba(226, 237, 231, 0.90)';
+      ctx.fillRect(sx - 1.25, sy - 0.45, 2.5, 0.78);
+    }
+  }
+  ctx.restore();
+}
+
+function drawMountainBridge(ctx, x0, y0, x1, y1, archLift) {
+  const midX = (x0 + x1) * 0.5;
+  const midY = (y0 + y1) * 0.5 - archLift;
+
+  ctx.save();
+  ctx.lineCap = 'round';
+
+  // Sculpted stone arch masonry underside
+  ctx.strokeStyle = '#1D3B35';
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  ctx.moveTo(x0, y0 + 1.6);
+  ctx.quadraticCurveTo(midX, midY + 1.5, x1, y1 + 1.6);
+  ctx.stroke();
+
+  // Sunlit pale-stone bridge walkway deck
+  ctx.strokeStyle = '#DCE8E2';
+  ctx.lineWidth = 1.45;
+  ctx.beginPath();
+  ctx.moveTo(x0, y0 + 0.35);
+  ctx.quadraticCurveTo(midX, midY + 0.25, x1, y1 + 0.35);
+  ctx.stroke();
+
+  // Dark timber top railing + vertical balusters
+  ctx.strokeStyle = '#1B2E2B';
+  ctx.lineWidth = 0.8;
+  ctx.beginPath();
+  ctx.moveTo(x0, y0 - 1.9);
+  ctx.quadraticCurveTo(midX, midY - 2.0, x1, y1 - 1.9);
+  const posts = 6;
+  for (let i = 0; i <= posts; i += 1) {
+    const u = i / posts;
+    const inv = 1 - u;
+    const bx = inv * inv * x0 + 2 * inv * u * midX + u * u * x1;
+    const by = inv * inv * y0 + 2 * inv * u * midY + u * u * y1;
+    ctx.moveTo(bx, by + 0.35);
+    ctx.lineTo(bx, by - 2.1);
+  }
+  ctx.stroke();
+
+  // Tiny warm amber gateway lantern glints
+  ctx.fillStyle = '#FFCE72';
+  ctx.beginPath();
+  ctx.arc(x0 + 1.1, y0 - 2.2, 0.95, 0, Math.PI * 2);
+  ctx.arc(x1 - 1.1, y1 - 2.2, 0.95, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawDragonStatic(ctx, w, h) {
+  // Bright luminous overcast silver-celadon daylight sky (zero sun or moon disc)
+  const sky = ctx.createLinearGradient(0, 0, 0, h);
+  sky.addColorStop(0, '#7EA9A2');
+  sky.addColorStop(0.32, '#A7C8C1');
+  sky.addColorStop(0.66, '#CEE1DB');
+  sky.addColorStop(0.88, '#E4F0EC');
+  sky.addColorStop(1, '#DAEAE5');
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, w, h);
+
+  // Silky radial-gradient high overcast cloud veils (zero hard-edged ovals)
+  drawSoftCloudPuff(ctx, w * 0.22, h * 0.14, 72, 16, 245, 252, 249, 0.44);
+  drawSoftCloudPuff(ctx, w * 0.76, h * 0.17, 78, 17, 244, 251, 248, 0.40);
+  drawSoftCloudPuff(ctx, w * 0.48, h * 0.27, 94, 18, 240, 249, 246, 0.34);
+
+  // Far atmospheric Guilin karst ranges dissolving softly into mountain mist
+  const farGrad = ctx.createLinearGradient(0, h * 0.22, 0, h * 0.88);
+  farGrad.addColorStop(0, '#80A8A0');
+  farGrad.addColorStop(0.55, '#9EC0B9');
+  farGrad.addColorStop(1, '#D5E6E1');
+  ctx.fillStyle = farGrad;
+  ctx.beginPath();
+  ctx.moveTo(0, h);
+  ctx.lineTo(0, h * 0.44);
+  ctx.lineTo(w * 0.06, h * 0.28);
+  ctx.lineTo(w * 0.12, h * 0.41);
+  ctx.lineTo(w * 0.22, h * 0.25);
+  ctx.lineTo(w * 0.31, h * 0.44);
+  ctx.lineTo(w * 0.36, h * 0.37);
+  ctx.lineTo(w * 0.43, h * 0.56);
+  ctx.lineTo(w * 0.64, h * 0.54);
+  ctx.lineTo(w * 0.71, h * 0.34);
+  ctx.lineTo(w * 0.79, h * 0.23);
+  ctx.lineTo(w * 0.87, h * 0.40);
+  ctx.lineTo(w * 0.94, h * 0.27);
+  ctx.lineTo(w, h * 0.40);
+  ctx.lineTo(w, h);
+  ctx.closePath();
+  ctx.fill();
+
+  // Deep dreamy valley mist bank separating far and midground mountain ranges
+  const farMist = ctx.createLinearGradient(0, h * 0.42, 0, h * 0.88);
+  farMist.addColorStop(0, 'rgba(238, 248, 245, 0)');
+  farMist.addColorStop(0.45, 'rgba(238, 248, 245, 0.58)');
+  farMist.addColorStop(1, 'rgba(226, 240, 236, 0.42)');
+  ctx.fillStyle = farMist;
+  ctx.fillRect(0, h * 0.42, w, h * 0.46);
+
+  // Midground terraced karst mountain shoulders supporting left & right villages solidly
+  const midGrad = ctx.createLinearGradient(0, h * 0.34, 0, h);
+  midGrad.addColorStop(0, '#39665B');
+  midGrad.addColorStop(0.52, '#4F7B71');
+  midGrad.addColorStop(0.84, '#88ACA4');
+  midGrad.addColorStop(1, '#CCE0DA');
+  ctx.fillStyle = midGrad;
+
+  // Broad terraced left village mountain (solidly under every house & staircase)
+  ctx.beginPath();
+  ctx.moveTo(0, h);
+  ctx.lineTo(0, h * 0.42);
+  ctx.lineTo(w * 0.06, h * 0.36);
+  ctx.lineTo(w * 0.13, h * 0.46);
+  ctx.lineTo(w * 0.21, h * 0.43);
+  ctx.lineTo(w * 0.25, h * 0.60);
+  ctx.lineTo(w * 0.26, h * 0.68);
+  ctx.lineTo(w * 0.31, h * 0.82);
+  ctx.lineTo(w * 0.36, h);
+  ctx.closePath();
+  ctx.fill();
+
+  // Broad terraced right village mountain (solidly under every house & staircase)
+  ctx.beginPath();
+  ctx.moveTo(w, h);
+  ctx.lineTo(w, h * 0.39);
+  ctx.lineTo(w * 0.93, h * 0.33);
+  ctx.lineTo(w * 0.86, h * 0.45);
+  ctx.lineTo(w * 0.79, h * 0.41);
+  ctx.lineTo(w * 0.75, h * 0.59);
+  ctx.lineTo(w * 0.74, h * 0.68);
+  ctx.lineTo(w * 0.69, h * 0.83);
+  ctx.lineTo(w * 0.64, h);
+  ctx.closePath();
+  ctx.fill();
+
+  // Cliff facets, rock strata & mossy benches on flanking mountains
+  ctx.strokeStyle = 'rgba(13, 36, 31, 0.34)';
+  ctx.lineWidth = 0.85;
+  ctx.beginPath();
+  ctx.moveTo(w * 0.07, h * 0.41);
+  ctx.lineTo(w * 0.12, h * 0.68);
+  ctx.moveTo(w * 0.19, h * 0.47);
+  ctx.lineTo(w * 0.22, h * 0.74);
+  ctx.moveTo(w * 0.88, h * 0.40);
+  ctx.lineTo(w * 0.82, h * 0.68);
+  ctx.moveTo(w * 0.79, h * 0.45);
+  ctx.lineTo(w * 0.76, h * 0.74);
+  ctx.stroke();
+
+  // Slender silver waterfall tucked cleanly inside right cliff gorge (below ridge crest)
+  const wfRight = ctx.createLinearGradient(0, h * 0.50, 0, h * 0.76);
+  wfRight.addColorStop(0, 'rgba(238, 251, 248, 0.76)');
+  wfRight.addColorStop(1, 'rgba(238, 251, 248, 0.06)');
+  ctx.strokeStyle = wfRight;
+  ctx.lineWidth = 1.45;
+  ctx.beginPath();
+  ctx.moveTo(w * 0.85, h * 0.50);
+  ctx.quadraticCurveTo(w * 0.845, h * 0.63, w * 0.855, h * 0.76);
+  ctx.stroke();
+
+  // Soft diffused daylight rim highlights along flanking karst crags
+  ctx.strokeStyle = 'rgba(232, 246, 242, 0.46)';
+  ctx.lineWidth = 0.9;
+  ctx.beginPath();
+  ctx.moveTo(w * 0.06, h * 0.36);
+  ctx.lineTo(w * 0.13, h * 0.46);
+  ctx.moveTo(w * 0.21, h * 0.43);
+  ctx.lineTo(w * 0.25, h * 0.60);
+  ctx.moveTo(w * 0.79, h * 0.41);
+  ctx.lineTo(w * 0.75, h * 0.59);
+  ctx.stroke();
+
+  // Left village winding pathways & carved stone steps (100% grounded on mountain slope)
+  drawStoneStairPath(ctx, [[16, 75], [25, 80], [34, 86], [49, 89]]);
+  drawStoneStairPath(ctx, [[14, 97], [24, 91], [34, 86]]);
+  drawStoneStairPath(ctx, [[14, 98], [22, 108], [15, 118], [26, 127]]);
+
+  // Left terraced mountain village cluster (3 traditional Chinese houses)
+  drawChineseHouse(ctx, 16, 74, 12.5, 6.4, 1);
+  drawChineseHouse(ctx, 35, 86, 13.5, 6.8, 1);
+  drawChineseHouse(ctx, 14, 97, 14.5, 7.2, 1);
+
+  // Right village winding pathways & carved stone steps (100% grounded on mountain slope)
+  drawStoneStairPath(ctx, [[206, 73], [195, 79], [185, 85], [171, 88]]);
+  drawStoneStairPath(ctx, [[208, 96], [196, 90], [186, 85]]);
+  drawStoneStairPath(ctx, [[208, 97], [200, 107], [207, 117], [196, 126]]);
+
+  // Right terraced mountain village cluster (3 traditional Chinese houses)
+  drawChineseHouse(ctx, 206, 72, 12.5, 6.4, 1);
+  drawChineseHouse(ctx, 185, 85, 13.5, 6.8, 1);
+  drawChineseHouse(ctx, 208, 96, 14.5, 7.2, 1);
+
+  drawSubtleAsciiVeil(ctx, w, h, 0.025);
+}
+
+function drawDragonPeak(ctx, w, h) {
+  const cx = w * 0.51;
+
+  // Monumental craggy terraced Huangshan/Zhangjiajie central sacred mountain
+  const peakGrad = ctx.createLinearGradient(cx - 52, h * 0.07, cx + 56, h);
+  peakGrad.addColorStop(0, '#3C6C60');
+  peakGrad.addColorStop(0.26, '#295348');
+  peakGrad.addColorStop(0.58, '#1C4038');
+  peakGrad.addColorStop(0.84, '#2B554C');
+  peakGrad.addColorStop(1, '#58837A');
+  ctx.fillStyle = peakGrad;
+
+  ctx.beginPath();
+  ctx.moveTo(cx - 66, h);
+  ctx.lineTo(cx - 57, h * 0.78);
+  ctx.lineTo(cx - 47, h * 0.62);
+  ctx.lineTo(cx - 50, h * 0.53);
+  ctx.lineTo(cx - 38, h * 0.42);
+  ctx.lineTo(cx - 31, h * 0.44);
+  ctx.lineTo(cx - 25, h * 0.34);
+  ctx.lineTo(cx - 19, h * 0.22);
+  ctx.lineTo(cx - 11, h * 0.17);
+  ctx.lineTo(cx - 7, h * 0.10);
+  ctx.lineTo(cx - 1, h * 0.07);
+  ctx.lineTo(cx + 5, h * 0.12);
+  ctx.lineTo(cx + 12, h * 0.18);
+  ctx.lineTo(cx + 17, h * 0.25);
+  ctx.lineTo(cx + 22, h * 0.34);
+  ctx.lineTo(cx + 34, h * 0.38);
+  ctx.lineTo(cx + 40, h * 0.52);
+  ctx.lineTo(cx + 50, h * 0.60);
+  ctx.lineTo(cx + 58, h * 0.78);
+  ctx.lineTo(cx + 67, h);
+  ctx.closePath();
+  ctx.fill();
+
+  // Chiseled dark pine-slate shadow cliff face & craggy terraced ledges
+  ctx.fillStyle = 'rgba(10, 31, 27, 0.42)';
+  ctx.beginPath();
+  ctx.moveTo(cx - 1, h * 0.07);
+  ctx.lineTo(cx + 5, h * 0.12);
+  ctx.lineTo(cx + 12, h * 0.18);
+  ctx.lineTo(cx + 17, h * 0.25);
+  ctx.lineTo(cx + 22, h * 0.34);
+  ctx.lineTo(cx + 34, h * 0.38);
+  ctx.lineTo(cx + 40, h * 0.52);
+  ctx.lineTo(cx + 50, h * 0.60);
+  ctx.lineTo(cx + 58, h * 0.78);
+  ctx.lineTo(cx + 67, h);
+  ctx.lineTo(cx + 7, h);
+  ctx.lineTo(cx + 11, h * 0.64);
+  ctx.lineTo(cx + 5, h * 0.34);
+  ctx.lineTo(cx + 2, h * 0.17);
+  ctx.closePath();
+  ctx.fill();
+
+  // Carved vertical rock strata & stepped horizontal cliff shelves
+  ctx.strokeStyle = 'rgba(9, 28, 24, 0.36)';
+  ctx.lineWidth = 0.85;
+  ctx.beginPath();
+  ctx.moveTo(cx - 12, h * 0.21);
+  ctx.lineTo(cx - 17, h * 0.48);
+  ctx.moveTo(cx - 31, h * 0.46);
+  ctx.lineTo(cx - 39, h * 0.75);
+  ctx.moveTo(cx + 13, h * 0.24);
+  ctx.lineTo(cx + 21, h * 0.56);
+  ctx.moveTo(cx + 32, h * 0.43);
+  ctx.lineTo(cx + 40, h * 0.74);
+  ctx.moveTo(cx - 26, h * 0.37);
+  ctx.lineTo(cx - 7, h * 0.36);
+  ctx.moveTo(cx + 10, h * 0.41);
+  ctx.lineTo(cx + 34, h * 0.40);
+  ctx.stroke();
+
+  // Slender silver mountain waterfall tumbling from upper-right rock cleft into mist
+  const wfCenter = ctx.createLinearGradient(0, h * 0.38, 0, h * 0.72);
+  wfCenter.addColorStop(0, 'rgba(238, 252, 248, 0.80)');
+  wfCenter.addColorStop(0.75, 'rgba(218, 244, 238, 0.54)');
+  wfCenter.addColorStop(1, 'rgba(218, 244, 238, 0.04)');
+  ctx.strokeStyle = wfCenter;
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.moveTo(cx + 17, h * 0.39);
+  ctx.quadraticCurveTo(cx + 16, h * 0.55, cx + 18, h * 0.72);
+  ctx.stroke();
+
+  // Lush mossy pine-green ledges tucked into craggy rock benches
+  ctx.fillStyle = '#225E46';
+  ctx.beginPath();
+  ctx.ellipse(cx - 36, h * 0.44, 7.5, 2.3, -0.18, 0, Math.PI * 2);
+  ctx.ellipse(cx + 30, h * 0.40, 7.2, 2.2, 0.16, 0, Math.PI * 2);
+  ctx.ellipse(cx - 15, h * 0.24, 5.4, 1.8, -0.12, 0, Math.PI * 2);
+  ctx.ellipse(cx - 42, h * 0.63, 7.2, 2.2, -0.10, 0, Math.PI * 2);
+  ctx.ellipse(cx + 42, h * 0.62, 6.8, 2.1, 0.12, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Soft diffused overcast daylight rim along summit and left crags
+  ctx.strokeStyle = 'rgba(226, 245, 239, 0.56)';
+  ctx.lineWidth = 1.05;
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(cx - 50, h * 0.53);
+  ctx.lineTo(cx - 38, h * 0.42);
+  ctx.lineTo(cx - 31, h * 0.44);
+  ctx.lineTo(cx - 25, h * 0.34);
+  ctx.lineTo(cx - 19, h * 0.22);
+  ctx.lineTo(cx - 11, h * 0.17);
+  ctx.lineTo(cx - 7, h * 0.10);
+  ctx.lineTo(cx - 1, h * 0.07);
+  ctx.stroke();
+
+  // Sculpted gnarled Huangshan cliff pines perched on rocky crags
+  const drawCliffPine = (px, py, dir) => {
+    ctx.strokeStyle = '#122E26';
+    ctx.lineWidth = 1.1;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(px - dir * 1, py + 1.5);
+    ctx.quadraticCurveTo(px + dir * 3.5, py - 2.4, px + dir * 7.2, py - 2.6);
+    ctx.stroke();
+    ctx.fillStyle = '#184E3A';
+    ctx.beginPath();
+    ctx.ellipse(px + dir * 7.3, py - 3.6, 5.0, 1.65, dir * 0.12, 0, Math.PI * 2);
+    ctx.ellipse(px + dir * 2.6, py - 4.6, 3.4, 1.25, -dir * 0.08, 0, Math.PI * 2);
+    ctx.fill();
+  };
+  drawCliffPine(cx - 38, h * 0.42, -1);
+  drawCliffPine(cx + 34, h * 0.38, 1);
+
+  // Grand zig-zagging carved stone stairways & switchbacks across the central massif
+  drawStoneStairPath(ctx, [[cx - 4, 105], [cx - 20, 97], [cx - 33, 91], [cx - 35, 86]]);
+  drawStoneStairPath(ctx, [[cx + 2, 105], [cx + 16, 97], [cx + 28, 90], [cx + 30, 84]]);
+  drawStoneStairPath(ctx, [[cx - 30, 85], [cx - 15, 77], [cx + 3, 74], [cx + 20, 79], [cx + 28, 83]]);
+  drawStoneStairPath(ctx, [[cx + 3, 74], [cx - 12, 66], [cx - 1, 59], [cx - 19, 53]]);
+  drawStoneStairPath(ctx, [[cx - 4, 106], [cx - 13, 116], [cx - 2, 123]]);
+
+  // Iconic 2-tier mountain cliffside pavilion perched on high rock terrace
+  drawChineseHouse(ctx, cx - 19, h * 0.37, 12.5, 6.0, 2);
+
+  // Central terraced village houses flanking bridge landings & lower courtyard
+  drawChineseHouse(ctx, cx - 31, h * 0.62, 12.5, 6.4, 1);
+  drawChineseHouse(ctx, cx + 28, h * 0.60, 12.5, 6.4, 1);
+  drawChineseHouse(ctx, cx - 4, h * 0.76, 14.5, 7.2, 1);
+}
+
+function drawDragonMistRibbon(ctx, cx, cy, rx, ry, alpha) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.scale(1, ry / rx);
+  const grad = ctx.createRadialGradient(0, 0, rx * 0.06, 0, 0, rx);
+  grad.addColorStop(0, `rgba(244, 251, 249, ${alpha.toFixed(3)})`);
+  grad.addColorStop(0.52, `rgba(218, 237, 231, ${(alpha * 0.58).toFixed(3)})`);
+  grad.addColorStop(1, 'rgba(206, 228, 222, 0)');
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.arc(0, 0, rx, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawDragonLimb(ctx, pt, isFront, isFore, t) {
+  const angle = Math.atan2(pt.ty, pt.tx);
+  const flipY = pt.tx < 0 ? -1 : 1;
+  const swim = Math.sin(t * 2.2 + (isFore ? 0 : 2.1)) * 0.14;
+  const sc = (isFront ? 0.96 : 0.80) * (isFore ? 1.0 : 0.86);
+
+  ctx.save();
+  ctx.translate(pt.x, pt.y);
+  ctx.rotate(angle + swim);
+  ctx.scale(sc, sc * flipY);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  // Swept-back emerald leg tucked organically along lower flank
+  ctx.strokeStyle = isFront ? '#085E38' : '#1E6A4E';
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.moveTo(0, pt.r * 0.42);
+  ctx.quadraticCurveTo(-3.2, pt.r * 0.42 + 2.8, 0.8, pt.r * 0.42 + 4.4);
+  ctx.stroke();
+
+  ctx.strokeStyle = isFront ? '#24C779' : '#359870';
+  ctx.lineWidth = 1.1;
+  ctx.stroke();
+
+  // Tiny flared emerald elbow tuft
+  ctx.strokeStyle = isFront ? '#62F2AC' : '#58B08E';
+  ctx.lineWidth = 0.75;
+  ctx.beginPath();
+  ctx.moveTo(-2.5, pt.r * 0.42 + 2.3);
+  ctx.lineTo(-5.4, pt.r * 0.42 + 3.1);
+  ctx.stroke();
+
+  // Three crisp fanned ivory-gold dragon claws
+  const pawX = 1.0;
+  const pawY = pt.r * 0.42 + 4.4;
+  ctx.strokeStyle = isFront ? '#F2D586' : 'rgba(202, 180, 118, 0.65)';
+  ctx.lineWidth = 0.8;
+  ctx.beginPath();
+  ctx.moveTo(pawX, pawY);
+  ctx.lineTo(pawX + 2.6, pawY - 0.5);
+  ctx.moveTo(pawX, pawY);
+  ctx.lineTo(pawX + 2.4, pawY + 0.9);
+  ctx.moveTo(pawX, pawY);
+  ctx.lineTo(pawX + 1.1, pawY + 2.0);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawDragonBodyRun(ctx, startIdx, endIdx, isFront) {
+  if (endIdx - startIdx < 1) return;
+
+  // 1. Subtle deep-pine atmospheric grounding shadow (razor-sharp contrast over bright mist)
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = isFront ? 'rgba(5, 48, 30, 0.26)' : 'rgba(14, 64, 46, 0.16)';
+  ctx.lineWidth = isFront ? 9.8 : 8.2;
+  ctx.beginPath();
+  for (let i = startIdx; i <= endIdx; i += 1) {
+    const p = DRAGON_SPINE[i];
+    if (i === startIdx) ctx.moveTo(p.x, p.y);
+    else ctx.lineTo(p.x, p.y);
+  }
+  ctx.stroke();
+
+  // 2. Sculpted tapered body ribbon (deep imperial forest-emerald outline & shadow)
+  ctx.fillStyle = isFront ? '#065231' : '#146243';
+  ctx.beginPath();
+  for (let i = startIdx; i <= endIdx; i += 1) {
+    const p = DRAGON_SPINE[i];
+    const ox = p.x + p.px * p.r;
+    const oy = p.y + p.py * p.r;
+    if (i === startIdx) ctx.moveTo(ox, oy);
+    else ctx.lineTo(ox, oy);
+  }
+  for (let i = endIdx; i >= startIdx; i -= 1) {
+    const p = DRAGON_SPINE[i];
+    ctx.lineTo(p.x - p.px * p.r, p.y - p.py * p.r);
+  }
+  ctx.closePath();
+  ctx.fill();
+
+  // 3. Vivid sunlit imperial-jade upper torso fill
+  ctx.fillStyle = isFront ? '#1AC272' : '#2FA673';
+  ctx.beginPath();
+  for (let i = startIdx; i <= endIdx; i += 1) {
+    const p = DRAGON_SPINE[i];
+    const hr = p.r * 0.66;
+    const ox = p.x + p.px * hr;
+    const oy = p.y - p.r * 0.22 + p.py * hr;
+    if (i === startIdx) ctx.moveTo(ox, oy);
+    else ctx.lineTo(ox, oy);
+  }
+  for (let i = endIdx; i >= startIdx; i -= 1) {
+    const p = DRAGON_SPINE[i];
+    const hr = p.r * 0.66;
+    ctx.lineTo(p.x - p.px * hr, p.y - p.r * 0.22 - p.py * hr);
+  }
+  ctx.closePath();
+  ctx.fill();
+
+  if (!isFront) return;
+
+  // 4. Crisp daylight celadon-mint specular sheen along upper flank
+  ctx.strokeStyle = 'rgba(138, 250, 196, 0.84)';
+  ctx.lineWidth = 1.15;
+  ctx.beginPath();
+  for (let i = startIdx; i <= endIdx; i += 1) {
+    const p = DRAGON_SPINE[i];
+    const sx = p.x;
+    const sy = p.y - p.r * 0.44;
+    if (i === startIdx) ctx.moveTo(sx, sy);
+    else ctx.lineTo(sx, sy);
+  }
+  ctx.stroke();
+
+  // 5. Pale celadon-cream ventral belly plates (scutes)
+  ctx.strokeStyle = 'rgba(232, 238, 212, 0.82)';
+  ctx.lineWidth = 1.25;
+  ctx.beginPath();
+  for (let i = startIdx; i <= endIdx; i += 1) {
+    const p = DRAGON_SPINE[i];
+    const bx = p.x;
+    const by = p.y + p.r * 0.48;
+    if (i === startIdx) ctx.moveTo(bx, by);
+    else ctx.lineTo(bx, by);
+  }
+  ctx.stroke();
+
+  // Subtle emerald scale chevrons & belly scute cross-lines
+  ctx.strokeStyle = 'rgba(5, 58, 34, 0.38)';
+  ctx.lineWidth = 0.68;
+  ctx.beginPath();
+  const scaleStart = Math.max(startIdx, 2);
+  const scaleEnd = Math.min(endIdx, DRAGON_SAMPLES - 3);
+  for (let i = scaleStart; i <= scaleEnd; i += 2) {
+    const p = DRAGON_SPINE[i];
+    ctx.moveTo(p.x - p.tx * 0.75, p.y - p.r * 0.34);
+    ctx.lineTo(p.x + p.tx * 0.55, p.y + p.r * 0.14);
+    ctx.lineTo(p.x - p.tx * 0.65, p.y + p.r * 0.58);
+  }
+  ctx.stroke();
+
+  // 6. Crisp serrated antique-gold dorsal fin crest along front coils
+  ctx.strokeStyle = '#D9A436';
+  ctx.lineWidth = 1.05;
+  ctx.beginPath();
+  for (let i = scaleStart; i <= scaleEnd; i += 2) {
+    const p = DRAGON_SPINE[i];
+    const baseY = p.y - p.r * 0.72;
+    const tipX = p.x - p.tx * 2.4;
+    const tipY = baseY - (1.8 + p.r * 0.34);
+    ctx.moveTo(p.x + p.tx * 0.8, baseY + 0.4);
+    ctx.lineTo(tipX, tipY);
+  }
+  ctx.stroke();
+}
+
+function drawDragonHead(ctx, head, t, isFront) {
+  const angle = Math.atan2(head.ty, head.tx);
+  const flipY = head.tx < 0 ? -1 : 1;
+  const scale = isFront ? 1.04 : 0.84;
+
+  ctx.save();
+  ctx.translate(head.x, head.y);
+  ctx.rotate(angle);
+  ctx.scale(scale, scale * flipY);
+
+  // Swept-back gracefully curved & branched stag-like golden antlers (strictly above brow, zero tangle)
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = isFront ? '#C99024' : 'rgba(164, 134, 72, 0.72)';
+  ctx.lineWidth = 1.3;
+  ctx.beginPath();
+  ctx.moveTo(-1.8, -3.0);
+  ctx.bezierCurveTo(-5.8, -7.2, -10.4, -8.2, -14.8, -7.0);
+  ctx.moveTo(-6.6, -6.4);
+  ctx.quadraticCurveTo(-8.4, -9.2, -11.0, -10.2);
+  ctx.moveTo(-0.2, -2.6);
+  ctx.bezierCurveTo(-4.0, -6.0, -8.2, -6.2, -11.4, -5.0);
+  ctx.stroke();
+
+  // Lush swept-back emerald-teal mane collar blending smoothly into neck
+  ctx.strokeStyle = isFront ? '#0B7B4A' : '#2C8662';
+  ctx.lineWidth = 1.25;
+  ctx.beginPath();
+  ctx.moveTo(-3.0, -2.2);
+  ctx.quadraticCurveTo(-8.2, -4.0, -12.4, -2.0);
+  ctx.moveTo(-3.4, 0.3);
+  ctx.quadraticCurveTo(-8.6, 0.6, -12.2, 1.5);
+  ctx.moveTo(-2.8, 2.4);
+  ctx.quadraticCurveTo(-7.6, 5.0, -11.2, 3.6);
+  ctx.stroke();
+
+  // Sculpted mythic dragon cranium, reptilian brow & elongated upturned snout + open jaw
+  const headGrad = ctx.createLinearGradient(-4, -4, 10, 4);
+  headGrad.addColorStop(0, isFront ? '#075E38' : '#1E6C4E');
+  headGrad.addColorStop(0.52, isFront ? '#1CC474' : '#359B70');
+  headGrad.addColorStop(1, isFront ? '#72F5B4' : '#60BA94');
+  ctx.fillStyle = headGrad;
+  ctx.beginPath();
+  ctx.moveTo(-5.0, -3.2);
+  ctx.quadraticCurveTo(0.4, -5.0, 4.8, -2.8);
+  ctx.lineTo(10.6, -2.7);
+  ctx.quadraticCurveTo(12.0, -1.5, 10.0, 0.5);
+  ctx.lineTo(4.0, 1.2);
+  ctx.lineTo(8.5, 2.7);
+  ctx.quadraticCurveTo(4.2, 4.5, -2.8, 3.5);
+  ctx.quadraticCurveTo(-5.6, 1.2, -5.0, -3.2);
+  ctx.closePath();
+  ctx.fill();
+
+  // Crisp deep-emerald contour line along brow, snout & jaw for bright-sky clarity
+  ctx.strokeStyle = isFront ? 'rgba(4, 48, 28, 0.78)' : 'rgba(20, 66, 50, 0.45)';
+  ctx.lineWidth = 0.65;
+  ctx.stroke();
+
+  // Fierce glowing amber-gold eye framed by sculpted dark brow ridge
+  ctx.fillStyle = isFront ? '#052E1B' : '#1E523E';
+  ctx.beginPath();
+  ctx.ellipse(2.2, -1.4, 1.8, 1.15, -0.22, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = isFront ? '#FFE47A' : '#D9C074';
+  ctx.beginPath();
+  ctx.ellipse(2.35, -1.35, 1.2, 0.75, -0.22, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Delicate animated golden whisker tendrils sweeping cleanly forward-down-and-back below snout
+  const wave1 = Math.sin(t * 2.8) * 1.8;
+  const wave2 = Math.cos(t * 2.5 + 1.1) * 1.6;
+  ctx.strokeStyle = isFront ? '#D49C2B' : 'rgba(176, 146, 78, 0.56)';
+  ctx.lineWidth = 0.9;
+  ctx.beginPath();
+  ctx.moveTo(9.0, -0.3);
+  ctx.bezierCurveTo(13.6, 1.4 + wave1 * 0.4, 7.6, 6.2 - wave1 * 0.6, -4.4, 5.4 + wave1 * 0.5);
+  ctx.moveTo(8.0, 0.7);
+  ctx.bezierCurveTo(11.8, 4.0 + wave2 * 0.4, 5.2, 8.6 - wave2 * 0.6, -6.2, 7.2 + wave2 * 0.5);
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+function drawDragonTailTuft(ctx, tail, isFront) {
+  const angle = Math.atan2(-tail.ty, -tail.tx);
+  ctx.save();
+  ctx.translate(tail.x, tail.y);
+  ctx.rotate(angle);
+  ctx.lineCap = 'round';
+
+  // Feathered emerald-jade & antique-gold tail plume fan
+  ctx.strokeStyle = isFront ? '#0B864E' : '#2C8662';
+  ctx.lineWidth = 1.25;
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.quadraticCurveTo(4.8, -3.4, 9.6, -2.2);
+  ctx.moveTo(0, 0);
+  ctx.quadraticCurveTo(5.8, -0.4, 11.0, 0.2);
+  ctx.moveTo(0, 0);
+  ctx.quadraticCurveTo(4.6, 3.0, 9.0, 3.2);
+  ctx.stroke();
+
+  ctx.strokeStyle = isFront ? '#E2AF3E' : 'rgba(182, 152, 82, 0.52)';
+  ctx.lineWidth = 0.85;
+  ctx.beginPath();
+  ctx.moveTo(1.2, 0);
+  ctx.quadraticCurveTo(5.8, -1.6, 10.2, -0.8);
+  ctx.moveTo(1.2, 0);
+  ctx.quadraticCurveTo(5.2, 1.4, 9.4, 1.6);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawDragonPass(ctx, isFront, t) {
+  ctx.save();
+  if (!isFront) {
+    ctx.globalAlpha = 0.88;
+  }
+
+  // Partition continuous runs on this depth side with generous overlap at z=0 for seamless edge wraps
+  let runStart = -1;
+  for (let i = 0; i <= DRAGON_SAMPLES; i += 1) {
+    const visible = isFront ? DRAGON_SPINE[i].z >= -0.04 : DRAGON_SPINE[i].z <= 0.14;
+    if (visible && runStart < 0) {
+      runStart = i;
+    } else if (!visible && runStart >= 0) {
+      drawDragonBodyRun(ctx, runStart, i - 1, isFront);
+      runStart = -1;
+    }
+  }
+  if (runStart >= 0) {
+    drawDragonBodyRun(ctx, runStart, DRAGON_SAMPLES, isFront);
+  }
+
+  // Tucked swimming fore & hind limbs along torso on matching depth side
+  const forePt = DRAGON_SPINE[Math.round(DRAGON_SAMPLES * 0.16)];
+  if ((isFront && forePt.z > 0.10) || (!isFront && forePt.z <= -0.10)) {
+    drawDragonLimb(ctx, forePt, isFront, true, t);
+  }
+  const hindPt = DRAGON_SPINE[Math.round(DRAGON_SAMPLES * 0.56)];
+  if ((isFront && hindPt.z > 0.10) || (!isFront && hindPt.z <= -0.10)) {
+    drawDragonLimb(ctx, hindPt, isFront, false, t);
+  }
+
+  const tail = DRAGON_SPINE[DRAGON_SAMPLES];
+  if ((isFront && tail.z > 0) || (!isFront && tail.z <= 0)) {
+    drawDragonTailTuft(ctx, tail, isFront);
+  }
+
+  const head = DRAGON_SPINE[0];
+  if ((isFront && head.z > 0) || (!isFront && head.z <= 0)) {
+    drawDragonHead(ctx, head, t, isFront);
+  }
+
+  ctx.restore();
+}
+
+function drawDragonDynamic(ctx, w, h, t) {
+  const cx = w * 0.51;
+  const thetaHead = 0.84 + (t - 1.4) * 0.52;
+
+  // Populate reusable 3D sinuous swimming spine weaving fluidly around the monumental central mountain
+  for (let i = 0; i <= DRAGON_SAMPLES; i += 1) {
+    const s = i / DRAGON_SAMPLES;
+    const theta = thetaHead - s * Math.PI * 2.95;
+    const z = Math.sin(theta);
+    const orbitRx = 45 + s * 24 + Math.sin(s * 11.5 - t * 2.1) * 4.2 + Math.sin(s * 5.2 - t * 1.3) * 2.2;
+    const yBase = h * (0.21 + s * 0.51);
+    const waveY = Math.sin(s * 17.5 - t * 2.4) * 7.4 + Math.cos(theta) * 2.4;
+
+    const pt = DRAGON_SPINE[i];
+    pt.x = cx + Math.cos(theta) * orbitRx;
+    pt.y = yBase + waveY;
+    pt.z = z;
+
+    // Muscular forebody tapering fluidly into a graceful long whip tail
+    const bodyTaper = s < 0.14
+      ? 2.8 + (s / 0.14) * 1.7
+      : 4.5 * Math.pow(1 - (s - 0.14) / 0.86, 0.78) + 0.85;
+    pt.r = bodyTaper * (0.87 + 0.13 * z);
+  }
+
+  // Compute smooth unit tangents (tail -> head) and continuous ribbon normals
+  for (let i = 0; i <= DRAGON_SAMPLES; i += 1) {
+    const prev = DRAGON_SPINE[Math.max(0, i - 1)];
+    const next = DRAGON_SPINE[Math.min(DRAGON_SAMPLES, i + 1)];
+    const dx = prev.x - next.x;
+    const dy = prev.y - next.y;
+    const len = Math.hypot(dx, dy) || 1;
+    const pt = DRAGON_SPINE[i];
+    pt.tx = dx / len;
+    pt.ty = dy / len;
+    pt.px = -pt.ty;
+    pt.py = pt.tx;
+  }
+
+  const mistDrift = Math.sin(t * 0.44) * 6.5;
+
+  // Layer 1: Dragon coils passing BEHIND the central massif
+  drawDragonPass(ctx, false, t);
+
+  // Layer 2: Dreamy chasm mist pockets directly beneath the bridges (softens rear coils + silhouettes arches)
+  drawDragonMistRibbon(ctx, w * 0.28 - mistDrift * 0.5, h * 0.69, 44, 15, 0.58);
+  drawDragonMistRibbon(ctx, w * 0.74 + mistDrift * 0.5, h * 0.68, 44, 15, 0.56);
+
+  // Layer 3: Monumental craggy terraced central mountain + cliff pavilion + village houses + stairs
+  drawDragonPeak(ctx, w, h);
+
+  // Layer 4: Graceful arched mountain bridges spanning the misty chasms between the villages
+  drawMountainBridge(ctx, 48, 89, 79, 86, 6.2);
+  drawMountainBridge(ctx, 145, 84, 172, 88, 6.2);
+
+  // Layer 5: Billowing daytime cloud-sea & drifting mid-slope mist ribbons
+  drawDragonMistRibbon(ctx, w * 0.27 + mistDrift, h * 0.82, 52, 14, 0.56);
+  drawDragonMistRibbon(ctx, w * 0.75 - mistDrift * 0.85, h * 0.80, 52, 14, 0.54);
+  drawDragonMistRibbon(ctx, w * 0.51 + mistDrift * 0.5, h * 0.90, 72, 15, 0.52);
+
+  // Layer 6: Fluid emerald-jade dragon coils, limbs, gilded spine & head sweeping IN FRONT
+  drawDragonPass(ctx, true, t);
+
+  // Layer 7: Subtle low foreground karst framing & billowing valley cloud sea
+  const fgGrad = ctx.createLinearGradient(0, h * 0.86, 0, h);
+  fgGrad.addColorStop(0, '#2B5349');
+  fgGrad.addColorStop(1, '#58847A');
+  ctx.fillStyle = fgGrad;
+  ctx.beginPath();
+  ctx.moveTo(0, h);
+  ctx.lineTo(0, h * 0.88);
+  ctx.lineTo(w * 0.11, h * 0.93);
+  ctx.lineTo(w * 0.20, h);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.moveTo(w, h);
+  ctx.lineTo(w, h * 0.87);
+  ctx.lineTo(w * 0.89, h * 0.93);
+  ctx.lineTo(w * 0.80, h);
+  ctx.closePath();
+  ctx.fill();
+
+  // Lush billowing foreground cloud sea softly veiling lower mountain feet
+  drawDragonMistRibbon(ctx, w * 0.24 - mistDrift * 0.7, h * 0.96, 76, 16, 0.78);
+  drawDragonMistRibbon(ctx, w * 0.76 + mistDrift * 0.6, h * 0.96, 76, 16, 0.76);
+  drawDragonMistRibbon(ctx, w * 0.50 - mistDrift * 0.5, h * 0.99, 98, 17, 0.82);
+}
+
 function drawSceneStatic(ctx, sceneId, w, h) {
   if (sceneId === 'underwater') {
     drawUnderwaterStatic(ctx, w, h);
   } else if (sceneId === 'beach') {
     drawBeachStatic(ctx, w, h);
+  } else if (sceneId === 'dragon') {
+    drawDragonStatic(ctx, w, h);
   } else {
     drawMilkyWayStatic(ctx, w, h);
   }
@@ -915,6 +1827,8 @@ function drawSceneDynamic(ctx, sceneId, w, h, timeSec) {
     drawUnderwaterDynamic(ctx, w, h, timeSec);
   } else if (sceneId === 'beach') {
     drawBeachDynamic(ctx, w, h, timeSec);
+  } else if (sceneId === 'dragon') {
+    drawDragonDynamic(ctx, w, h, timeSec);
   } else {
     drawMilkyWayDynamic(ctx, w, h, timeSec);
   }

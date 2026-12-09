@@ -38,6 +38,8 @@ import { parseRemoveArgs, formatUninstallSummary } from '../src/cli/remove.mjs';
 import { parseStartArgs, startAtelierWatcher, stopAtelierWatcher } from '../src/cli/start.mjs';
 import { parseSetupArgs, startSetupServer } from '../src/cli/setup.mjs';
 import { ICON_NAMES } from '../src/ui/icons.mjs';
+import { SCENE_PALETTES, getSceneColors } from '../src/effects/ascii-canvas.mjs';
+import { isLightEffortScene } from '../src/effects/effort-slider.mjs';
 import { parseInjectorArgs } from '../src/runtime/injector.mjs';
 import {
   ATELIER_VERSION,
@@ -77,7 +79,7 @@ test('schema v4: DEFAULT_CONFIG is scene-driven (no palette or mode keys) and VA
   assert.ok(Object.isFrozen(DEFAULT_CONFIG));
   assert.equal(Object.hasOwn(DEFAULT_CONFIG, 'palette'), false);
   assert.equal(Object.hasOwn(DEFAULT_CONFIG, 'mode'), false);
-  assert.deepEqual([...VALID_ASCII_SCENES], ['off', 'underwater', 'beach', 'milkyway']);
+  assert.deepEqual([...VALID_ASCII_SCENES], ['off', 'underwater', 'beach', 'milkyway', 'dragon']);
   assert.equal(VALID_SCENES, VALID_ASCII_SCENES);
   assert.deepEqual([...VALID_EFFORT_LEVELS], ['low', 'medium', 'high', 'xhigh']);
 
@@ -91,8 +93,10 @@ test('schema v4: DEFAULT_CONFIG is scene-driven (no palette or mode keys) and VA
   assert.equal(DEFAULT_CONFIG.reducedMotion, false);
 
   assert.equal(SCENE_PALETTE_MAP.milkyway, 'milkyway');
+  assert.equal(SCENE_PALETTE_MAP.dragon, 'dragon');
   assert.equal(getPaletteForScene('underwater'), 'underwater');
   assert.equal(getPaletteForScene('beach'), 'beach');
+  assert.equal(getPaletteForScene('dragon'), 'dragon');
   assert.equal(getPaletteForScene('off'), 'off');
   assert.equal(getPaletteForScene('bogus'), 'milkyway');
 });
@@ -115,8 +119,11 @@ test('schema v4: sanitizeConfig clamps numbers, strips legacy palette/mode clean
   assert.equal(fromLegacy.asciiOpacity, 0.65);
 
   // Alias support: scene or palette matching a valid scene name upgrades gracefully
+  assert.equal(sanitizeConfig({ asciiScene: 'dragon' }).asciiScene, 'dragon');
   assert.equal(sanitizeConfig({ scene: 'beach' }).asciiScene, 'beach');
+  assert.equal(sanitizeConfig({ scene: 'dragon' }).asciiScene, 'dragon');
   assert.equal(sanitizeConfig({ palette: 'underwater' }).asciiScene, 'underwater');
+  assert.equal(sanitizeConfig({ palette: 'dragon' }).asciiScene, 'dragon');
 
   const sanitized = sanitizeConfig({
     palette: 'neon-cyberpunk',
@@ -193,6 +200,12 @@ test('schema v4: mergeConfig applies valid partial patches and ignores deprecate
   assert.equal(Object.hasOwn(merged, 'palette'), false);
   assert.equal(Object.hasOwn(merged, 'mode'), false);
 
+  // Switching scene to 'dragon' via mergeConfig preserves other fields cleanly
+  const toDragon = mergeConfig(base, { asciiScene: 'dragon' });
+  assert.equal(toDragon.asciiScene, 'dragon');
+  assert.equal(toDragon.effortLevel, base.effortLevel);
+  assert.equal(toDragon.asciiOpacity, base.asciiOpacity);
+
   // Non-object patch returns sanitized base unchanged
   assert.deepEqual(mergeConfig(base, null), base);
 });
@@ -209,6 +222,41 @@ test('schema v4: isValidPatchKey rejects deprecated palette/mode, prototype keys
 test('schema v2: schema.mjs has zero node:* imports (browser-safe ESM)', async () => {
   const src = await fs.readFile(path.join(ROOT_DIR, 'src', 'config', 'schema.mjs'), 'utf8');
   assert.equal(/['"]node:/.test(src), false);
+});
+
+function hexLuminance(hex) {
+  const m = /^#([0-9a-f]{6})$/i.exec(hex);
+  assert.ok(m, `Expected 6-digit hex color, got ${hex}`);
+  const r = parseInt(m[1].slice(0, 2), 16) / 255;
+  const g = parseInt(m[1].slice(2, 4), 16) / 255;
+  const b = parseInt(m[1].slice(4, 6), 16) / 255;
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+test('ascii-canvas: SCENE_PALETTES.dragon and getSceneColors("dragon") expose daylight Jade Dragon palette', () => {
+  assert.ok(SCENE_PALETTES.dragon, 'Expected SCENE_PALETTES.dragon to be defined');
+  assert.equal(Object.isFrozen(SCENE_PALETTES.dragon), true);
+  assert.equal(SCENE_PALETTES.dragon.id, 'dragon');
+  assert.equal(getSceneColors('dragon'), SCENE_PALETTES.dragon);
+  for (const field of ['sidebar', 'canvas', 'card', 'raised', 'accent', 'accent2', 'text', 'highlight']) {
+    assert.equal(typeof SCENE_PALETTES.dragon[field], 'string', `Expected dragon.${field} string`);
+    assert.ok(/^#[0-9a-f]{6}$/i.test(SCENE_PALETTES.dragon[field]), `Expected 6-digit hex for dragon.${field}`);
+  }
+  assert.ok(Array.isArray(SCENE_PALETTES.dragon.swatches) && SCENE_PALETTES.dragon.swatches.length >= 4);
+  // Misty celadon daylight scene: bright canvas/sidebar surfaces with deep dark-ink text
+  assert.ok(hexLuminance(SCENE_PALETTES.dragon.canvas) > 0.45, 'Expected daylight canvas luminance > 0.45');
+  assert.ok(hexLuminance(SCENE_PALETTES.dragon.sidebar) > 0.65, 'Expected daylight sidebar luminance > 0.65');
+  assert.ok(hexLuminance(SCENE_PALETTES.dragon.text) < 0.25, 'Expected dark-ink text luminance < 0.25');
+});
+
+test('effort-slider: beach and dragon are treated as light daylight scenes while dark scenes stay dark', () => {
+  assert.equal(isLightEffortScene('beach'), true);
+  assert.equal(isLightEffortScene('dragon'), true);
+  assert.equal(isLightEffortScene('milkyway'), false);
+  assert.equal(isLightEffortScene('underwater'), false);
+  assert.equal(isLightEffortScene('off'), false);
+  assert.equal(isLightEffortScene('bogus'), false);
+  assert.equal(isLightEffortScene(null), false);
 });
 
 /* -------------------------------------------------------------------------- */
@@ -683,6 +731,27 @@ test('bundle-builder v4: produces valid JS syntax without Chat mode, eval, or ex
   // Must carry the requested sanitized initial config (scene-driven, no palette/mode)
   assert.ok(bundle.includes('"asciiScene":"underwater"'));
   assert.ok(bundle.includes('"effortLevel":"xhigh"'));
+
+  // Must include Jade Dragon daylight scene tokens, WebGL2 shader, light effort mode, and settings card label
+  assert.ok(
+    bundle.includes('data-ag-scene=\\"dragon\\"') || bundle.includes('data-ag-scene="dragon"'),
+    'Bundle should include data-ag-scene="dragon" token CSS'
+  );
+  assert.match(
+    bundle,
+    /data-ag-scene=\\"dragon\\"[^{]*\{[^}]*color-scheme:\s*light/,
+    'Dragon token block in compiled bundle should declare color-scheme: light'
+  );
+  assert.ok(bundle.includes('isLightEffortScene'), 'Bundle should include light-scene effort slider helper');
+  assert.ok(bundle.includes('FRAG_DRAGON'), 'Bundle should include FRAG_DRAGON shader');
+  assert.ok(bundle.includes('Jade Dragon'), 'Bundle should include Jade Dragon card label');
+
+  const dragonBundle = buildInjectBundle({
+    rootDir: ROOT_DIR,
+    config: { asciiScene: 'dragon', effortLevel: 'high' },
+  });
+  assert.doesNotThrow(() => new vm.Script(dragonBundle, { filename: 'atelier-bundle-dragon.js' }));
+  assert.ok(dragonBundle.includes('"asciiScene":"dragon"'), 'Dragon bundle should embed dragon asciiScene');
 
   // DESTROY_EXPRESSION must clean up __agAtelier, style id, effort badges, legacy chat-rail/mode attrs, and root attrs
   assert.ok(DESTROY_EXPRESSION.includes('window.__agAtelier'));

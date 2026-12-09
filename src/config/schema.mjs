@@ -7,7 +7,7 @@
  * Pure ESM with zero Node built-in imports so it runs identically in Node.js and browsers.
  */
 
-export const VALID_ASCII_SCENES = Object.freeze(['off', 'underwater', 'beach', 'milkyway']);
+export const VALID_ASCII_SCENES = Object.freeze(['off', 'underwater', 'beach', 'milkyway', 'dragon']);
 export const VALID_SCENES = VALID_ASCII_SCENES;
 export const VALID_EFFORT_LEVELS = Object.freeze(['low', 'medium', 'high', 'xhigh']);
 
@@ -15,6 +15,7 @@ export const SCENE_PALETTE_MAP = Object.freeze({
   milkyway: 'milkyway',
   underwater: 'underwater',
   beach: 'beach',
+  dragon: 'dragon',
   off: 'off'
 });
 
@@ -82,7 +83,7 @@ function sanitizeWithFallback(raw, fallback) {
 /**
  * Derives the active token theme name directly from the background scene.
  * @param {unknown} scene
- * @returns {'milkyway' | 'underwater' | 'beach' | 'off'}
+ * @returns {'milkyway' | 'underwater' | 'beach' | 'dragon' | 'off'}
  */
 export function getPaletteForScene(scene) {
   return typeof scene === 'string' && Object.hasOwn(SCENE_PALETTE_MAP, scene)

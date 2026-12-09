@@ -3,7 +3,7 @@
    100% scoped to [data-ag-atelier="1"] so removing the root attribute
    instantly restores stock Antigravity UI cleanly.
    Optical glass materiality, 1px specular bevels, quiet ambient elevation,
-   and editorial typographic poise across all 4 scenes.
+   and editorial typographic poise across all 5 scenes.
    ========================================================================== */
 
 /* ---------- Base Shell, Reset, Selection & Scrollbars ---------- */
@@ -145,6 +145,10 @@ html[data-ag-atelier="1"][data-ag-scene="beach"] {
   --link: #055E80 !important;
 }
 
+html[data-ag-atelier="1"][data-ag-scene="dragon"] {
+  --link: #06684A !important;
+}
+
 [data-ag-atelier="1"] .agy-shell {
   position: relative;
   isolation: isolate;
@@ -216,6 +220,12 @@ html[data-ag-atelier="1"][data-ag-scene="beach"] {
 [data-ag-atelier="1"][data-ag-scene="beach"] [role="listbox"],
 [data-ag-atelier="1"][data-ag-scene="beach"] [role="dialog"]:not(.at-popover):not(.confirm-dialog) {
   background-color: rgba(244, 242, 236, 0.98) !important;
+}
+
+[data-ag-atelier="1"][data-ag-scene="dragon"] [role="menu"],
+[data-ag-atelier="1"][data-ag-scene="dragon"] [role="listbox"],
+[data-ag-atelier="1"][data-ag-scene="dragon"] [role="dialog"]:not(.at-popover):not(.confirm-dialog) {
+  background-color: rgba(238, 246, 243, 0.98) !important;
 }
 
 [data-ag-atelier="1"][data-ag-scene="off"] [role="menu"],
@@ -306,7 +316,8 @@ html[data-ag-atelier="1"][data-ag-scene="beach"] {
   animation: at-ultra-flow 2.8s linear infinite;
 }
 
-[data-ag-atelier="1"][data-ag-scene="beach"] [data-testid="model-selector-trigger"] span[data-ag-atelier-effort-badge="1"][data-effort="xhigh"] {
+[data-ag-atelier="1"][data-ag-scene="beach"] [data-testid="model-selector-trigger"] span[data-ag-atelier-effort-badge="1"][data-effort="xhigh"],
+[data-ag-atelier="1"][data-ag-scene="dragon"] [data-testid="model-selector-trigger"] span[data-ag-atelier-effort-badge="1"][data-effort="xhigh"] {
   background-image: linear-gradient(
     90deg,
     #0369A1 0%,
@@ -452,19 +463,20 @@ html[data-ag-atelier="1"][data-ag-scene="beach"] {
   );
 }
 
-/* Beach keeps the sunlit tropical cove crystal clear (zero fog scrim);
+/* Daylight scenes (Beach & Jade Dragon) keep the sky & misty mountains crystal clear (zero fog scrim);
    when translucent message boxes are enabled, dark scenes also soften their central scrim
    so starlight, aurora, and reef caustics glow vividly around frosted message cards. */
-[data-ag-atelier="1"][data-ag-scene="beach"] .agy-shell.flex-col > .at-ascii-scrim {
-  opacity: 0;
-  background: none;
+[data-ag-atelier="1"][data-ag-scene="beach"] .agy-shell.flex-col > .at-ascii-scrim,
+[data-ag-atelier="1"][data-ag-scene="dragon"] .agy-shell.flex-col > .at-ascii-scrim {
+  opacity: 0 !important;
+  background: none !important;
 }
 
-[data-ag-atelier="1"][data-ag-message-boxes="1"]:not([data-ag-scene="beach"]) .agy-shell.flex-col > .at-ascii-scrim {
+[data-ag-atelier="1"][data-ag-message-boxes="1"]:not([data-ag-scene="beach"]):not([data-ag-scene="dragon"]) .agy-shell.flex-col > .at-ascii-scrim {
   opacity: 0.42;
 }
 
-/* Scene-calibrated translucent frosted liquid-glass message boxes (Milky Way, Underwater, Beach, Off).
+/* Scene-calibrated translucent frosted liquid-glass message boxes (Milky Way, Underwater, Beach, Jade Dragon, Off).
    :has(> :not(.sr-only):not(:empty)) prevents empty/loading turn placeholders before Thought streams
    from rendering as a stray frosted bar above "Working". */
 [data-ag-atelier="1"][data-ag-message-boxes="1"] [data-testid="agent-response"]:has(> :not(.sr-only):not(:empty)) {
@@ -531,7 +543,9 @@ html[data-ag-atelier="1"][data-ag-scene="beach"] {
 }
 
 [data-ag-atelier="1"][data-ag-scene="beach"] [data-testid="cascade-system-message-toolbar"] *,
-[data-ag-atelier="1"][data-ag-scene="beach"] [data-testid="user-message-actions"] * {
+[data-ag-atelier="1"][data-ag-scene="beach"] [data-testid="user-message-actions"] *,
+[data-ag-atelier="1"][data-ag-scene="dragon"] [data-testid="cascade-system-message-toolbar"] *,
+[data-ag-atelier="1"][data-ag-scene="dragon"] [data-testid="user-message-actions"] * {
   color: var(--at-text) !important;
 }
 
@@ -939,6 +953,7 @@ html[data-ag-atelier="1"][data-ag-scene="beach"] {
   max-width: calc(100vw - 24px);
   max-height: calc(100vh - 68px);
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 10px;
   border-radius: var(--at-r-win);
   background: var(--at-glass-sheen), var(--at-glass-tint-popover);
@@ -1043,12 +1058,12 @@ html[data-ag-atelier="1"][data-ag-scene="beach"] {
   flex-shrink: 0;
 }
 
-/* Scene picker with 3 HiDPI live mini-thumbnails */
+/* Scene picker with 2x2 HiDPI live mini-thumbnails */
 [data-ag-atelier="1"] .at-scene-section {
-  padding: 2px 4px 10px;
+  padding: 2px 4px 9px;
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  gap: 8px;
 }
 
 [data-ag-atelier="1"] .at-scene-head {
@@ -1073,7 +1088,7 @@ html[data-ag-atelier="1"][data-ag-scene="beach"] {
 
 [data-ag-atelier="1"] .at-scene-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 8px;
 }
 
@@ -1136,7 +1151,7 @@ html[data-ag-atelier="1"][data-ag-scene="beach"] {
 }
 
 [data-ag-atelier="1"] .at-scene-card-label {
-  padding: 5px 4px 6px;
+  padding: 4.5px 6px 5.5px;
   font-family: var(--at-font-sans);
   font-size: 11px;
   font-weight: 500;
@@ -1165,7 +1180,7 @@ html[data-ag-atelier="1"][data-ag-scene="beach"] {
 }
 
 [data-ag-atelier="1"] .at-setting-row {
-  height: 34px;
+  height: 32px;
   padding: 0 7px;
   display: flex;
   align-items: center;
@@ -2388,11 +2403,17 @@ html[data-ag-atelier="1"][data-ag-scene="beach"] {
   font-weight: 600;
 }
 
-/* ---------- Soft Daylight Beach Light-Mode Refinements ---------- */
+/* ---------- Soft Daylight Light-Mode Refinements (Beach & Jade Dragon) ---------- */
 
 [data-ag-atelier="1"][data-ag-scene="beach"] .at-topbar::before {
   background:
     linear-gradient(180deg, rgba(252, 249, 242, 0.34) 0%, rgba(252, 249, 242, 0.08) 100%),
+    var(--at-glass-tint-chrome);
+}
+
+[data-ag-atelier="1"][data-ag-scene="dragon"] .at-topbar::before {
+  background:
+    linear-gradient(180deg, rgba(246, 253, 250, 0.36) 0%, rgba(246, 253, 250, 0.08) 100%),
     var(--at-glass-tint-chrome);
 }
 
@@ -2403,12 +2424,27 @@ html[data-ag-atelier="1"][data-ag-scene="beach"] {
     0 2px 5px rgba(12, 54, 80, 0.05);
 }
 
+[data-ag-atelier="1"][data-ag-scene="dragon"] .at-code-card {
+  box-shadow:
+    inset 0 1px 0 rgba(246, 253, 250, 0.80),
+    0 8px 22px rgba(10, 48, 38, 0.085),
+    0 2px 5px rgba(10, 48, 38, 0.05);
+}
+
 [data-ag-atelier="1"][data-ag-scene="beach"] .at-scene-card {
   box-shadow: 0 2px 7px rgba(12, 54, 80, 0.09);
 }
 
+[data-ag-atelier="1"][data-ag-scene="dragon"] .at-scene-card {
+  box-shadow: 0 2px 7px rgba(10, 48, 38, 0.09);
+}
+
 [data-ag-atelier="1"][data-ag-scene="beach"] .at-scene-card:hover {
   box-shadow: 0 7px 16px rgba(12, 54, 80, 0.14);
+}
+
+[data-ag-atelier="1"][data-ag-scene="dragon"] .at-scene-card:hover {
+  box-shadow: 0 7px 16px rgba(10, 48, 38, 0.14);
 }
 
 [data-ag-atelier="1"][data-ag-scene="beach"] .at-scene-thumb-wrap::after {
@@ -2422,14 +2458,32 @@ html[data-ag-atelier="1"][data-ag-scene="beach"] {
   box-shadow: inset 0 1px 0 rgba(252, 249, 242, 0.36);
 }
 
+[data-ag-atelier="1"][data-ag-scene="dragon"] .at-scene-thumb-wrap::after {
+  background: linear-gradient(
+    180deg,
+    rgba(246, 253, 250, 0.20) 0%,
+    rgba(246, 253, 250, 0) 26%,
+    rgba(10, 48, 38, 0) 64%,
+    rgba(10, 48, 38, 0.16) 100%
+  );
+  box-shadow: inset 0 1px 0 rgba(246, 253, 250, 0.38);
+}
+
 [data-ag-atelier="1"][data-ag-scene="beach"] .at-nav-section-label,
 [data-ag-atelier="1"][data-ag-scene="beach"] .at-nav-time,
-[data-ag-atelier="1"][data-ag-scene="beach"] .at-nav-count {
+[data-ag-atelier="1"][data-ag-scene="beach"] .at-nav-count,
+[data-ag-atelier="1"][data-ag-scene="dragon"] .at-nav-section-label,
+[data-ag-atelier="1"][data-ag-scene="dragon"] .at-nav-time,
+[data-ag-atelier="1"][data-ag-scene="dragon"] .at-nav-count {
   opacity: 0.98;
 }
 
 [data-ag-atelier="1"][data-ag-scene="beach"] .at-switch {
   box-shadow: inset 0 1px 2px rgba(12, 54, 80, 0.14);
+}
+
+[data-ag-atelier="1"][data-ag-scene="dragon"] .at-switch {
+  box-shadow: inset 0 1px 2px rgba(10, 48, 38, 0.14);
 }
 
 [data-ag-atelier="1"][data-ag-scene="beach"] .at-switch-thumb,
@@ -2441,12 +2495,29 @@ html[data-ag-atelier="1"][data-ag-scene="beach"] {
     0 1px 3px rgba(12, 54, 80, 0.22);
 }
 
+[data-ag-atelier="1"][data-ag-scene="dragon"] .at-switch-thumb,
+[data-ag-atelier="1"][data-ag-scene="dragon"] .at-switch.is-on .at-switch-thumb,
+[data-ag-atelier="1"][data-ag-scene="dragon"] .at-switch[aria-checked="true"] .at-switch-thumb {
+  background: linear-gradient(180deg, #F7FCFA 0%, #E5F1EC 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(250, 255, 253, 0.96),
+    0 1px 3px rgba(10, 48, 38, 0.22);
+}
+
 [data-ag-atelier="1"][data-ag-scene="beach"] .at-range {
   box-shadow: inset 0 1px 1.5px rgba(12, 54, 80, 0.14);
 }
 
+[data-ag-atelier="1"][data-ag-scene="dragon"] .at-range {
+  box-shadow: inset 0 1px 1.5px rgba(10, 48, 38, 0.14);
+}
+
 [data-ag-atelier="1"][data-ag-scene="beach"] .at-btn-danger-solid {
   color: #FAF8F3;
+}
+
+[data-ag-atelier="1"][data-ag-scene="dragon"] .at-btn-danger-solid {
+  color: #F5FAF8;
 }
 
 [data-ag-atelier="1"][data-ag-scene="beach"] .at-send-btn {
@@ -2456,14 +2527,26 @@ html[data-ag-atelier="1"][data-ag-scene="beach"] {
     0 4px 12px var(--at-accent-glow);
 }
 
+[data-ag-atelier="1"][data-ag-scene="dragon"] .at-send-btn {
+  box-shadow:
+    inset 0 1px 0 rgba(246, 253, 250, 0.42),
+    0 0 0 1px rgba(7, 82, 58, 0.16),
+    0 4px 12px var(--at-accent-glow);
+}
+
 [data-ag-atelier="1"][data-ag-scene="beach"] .at-model-effort-text[data-effort],
-[data-ag-atelier="1"][data-ag-scene="beach"] .at-model-effort-pill[data-effort] {
+[data-ag-atelier="1"][data-ag-scene="beach"] .at-model-effort-pill[data-effort],
+[data-ag-atelier="1"][data-ag-scene="dragon"] .at-model-effort-text[data-effort],
+[data-ag-atelier="1"][data-ag-scene="dragon"] .at-model-effort-pill[data-effort] {
   text-shadow: none;
 }
 
 [data-ag-atelier="1"][data-ag-scene="beach"] .at-model-effort-text[data-effort="xhigh"],
 [data-ag-atelier="1"][data-ag-scene="beach"] .at-model-effort-pill[data-effort="xhigh"],
-[data-ag-atelier="1"][data-ag-scene="beach"] [data-testid="model-selector-trigger"][data-effort="xhigh"] .at-model-effort-text {
+[data-ag-atelier="1"][data-ag-scene="beach"] [data-testid="model-selector-trigger"][data-effort="xhigh"] .at-model-effort-text,
+[data-ag-atelier="1"][data-ag-scene="dragon"] .at-model-effort-text[data-effort="xhigh"],
+[data-ag-atelier="1"][data-ag-scene="dragon"] .at-model-effort-pill[data-effort="xhigh"],
+[data-ag-atelier="1"][data-ag-scene="dragon"] [data-testid="model-selector-trigger"][data-effort="xhigh"] .at-model-effort-text {
   background-image: linear-gradient(
     90deg,
     #0369A1 0%,
@@ -2486,11 +2569,18 @@ html[data-ag-atelier="1"][data-ag-scene="beach"] {
 [data-ag-atelier="1"][data-ag-scene="beach"] .at-effort-section[data-effort="high"] { --ink: 165, 67, 16; }
 [data-ag-atelier="1"][data-ag-scene="beach"] .at-effort-section[data-effort="xhigh"] { --ink: 84, 50, 194; }
 
-[data-ag-atelier="1"][data-ag-scene="beach"] .at-effort-badge-element {
+[data-ag-atelier="1"][data-ag-scene="dragon"] .at-effort-section[data-effort="low"] { --ink: 5, 97, 145; }
+[data-ag-atelier="1"][data-ag-scene="dragon"] .at-effort-section[data-effort="medium"] { --ink: 7, 109, 82; }
+[data-ag-atelier="1"][data-ag-scene="dragon"] .at-effort-section[data-effort="high"] { --ink: 163, 66, 16; }
+[data-ag-atelier="1"][data-ag-scene="dragon"] .at-effort-section[data-effort="xhigh"] { --ink: 82, 50, 190; }
+
+[data-ag-atelier="1"][data-ag-scene="beach"] .at-effort-badge-element,
+[data-ag-atelier="1"][data-ag-scene="dragon"] .at-effort-badge-element {
   text-shadow: none;
 }
 
-[data-ag-atelier="1"][data-ag-scene="beach"] .at-effort-section[data-effort="xhigh"] .at-effort-badge-element {
+[data-ag-atelier="1"][data-ag-scene="beach"] .at-effort-section[data-effort="xhigh"] .at-effort-badge-element,
+[data-ag-atelier="1"][data-ag-scene="dragon"] .at-effort-section[data-effort="xhigh"] .at-effort-badge-element {
   background-image: linear-gradient(
     90deg,
     #0369A1 0%,
@@ -2516,10 +2606,19 @@ html[data-ag-atelier="1"][data-ag-scene="beach"] {
     0 1px 0 rgba(252, 249, 242, 0.85);
 }
 
-[data-ag-atelier="1"][data-ag-scene="beach"] .at-effort-section[data-effort="xhigh"] .at-effort-track {
+[data-ag-atelier="1"][data-ag-scene="dragon"] .at-effort-track {
+  background: linear-gradient(180deg, rgba(12, 64, 50, 0.16) 0%, rgba(12, 64, 50, 0.06) 100%);
+  border-color: rgba(12, 64, 50, 0.16);
+  box-shadow:
+    inset 0 1px 2px rgba(10, 48, 38, 0.14),
+    0 1px 0 rgba(246, 253, 250, 0.85);
+}
+
+[data-ag-atelier="1"][data-ag-scene="beach"] .at-effort-section[data-effort="xhigh"] .at-effort-track,
+[data-ag-atelier="1"][data-ag-scene="dragon"] .at-effort-section[data-effort="xhigh"] .at-effort-track {
   border-color: rgba(92, 56, 204, 0.30);
   box-shadow:
-    inset 0 1px 2px rgba(10, 54, 82, 0.10),
+    inset 0 1px 2px rgba(10, 48, 52, 0.10),
     0 0 12px rgba(var(--ink), 0.30);
 }
 
@@ -2527,8 +2626,16 @@ html[data-ag-atelier="1"][data-ag-scene="beach"] {
   background: rgba(14, 68, 102, 0.34);
 }
 
+[data-ag-atelier="1"][data-ag-scene="dragon"] .at-effort-tick {
+  background: rgba(12, 64, 50, 0.34);
+}
+
 [data-ag-atelier="1"][data-ag-scene="beach"] .at-effort-tick.is-passed {
   background: rgba(252, 249, 242, 0.94);
+}
+
+[data-ag-atelier="1"][data-ag-scene="dragon"] .at-effort-tick.is-passed {
+  background: rgba(246, 253, 250, 0.94);
 }
 
 [data-ag-atelier="1"][data-ag-scene="beach"] .at-effort-thumb {
@@ -2541,11 +2648,29 @@ html[data-ag-atelier="1"][data-ag-scene="beach"] {
     0 0 10px rgba(var(--ink), 0.28);
 }
 
+[data-ag-atelier="1"][data-ag-scene="dragon"] .at-effort-thumb {
+  background: linear-gradient(180deg, #F8FDFA 0%, #E3EFEA 54%, #F4FAF7 100%);
+  border-color: rgba(12, 58, 46, 0.24);
+  box-shadow:
+    inset 0 1px 0 rgba(250, 255, 253, 0.96),
+    0 0 0 1px rgba(246, 253, 250, 0.82),
+    0 4px 10px rgba(10, 48, 38, 0.20),
+    0 0 10px rgba(var(--ink), 0.28);
+}
+
 [data-ag-atelier="1"][data-ag-scene="beach"] .at-effort-slider[data-dragging="true"] .at-effort-thumb {
   box-shadow:
     inset 0 1px 0 rgba(254, 252, 248, 0.98),
     0 0 0 1px rgba(252, 249, 242, 0.88),
     0 6px 14px rgba(12, 54, 80, 0.24),
+    0 0 16px rgba(var(--ink), 0.44);
+}
+
+[data-ag-atelier="1"][data-ag-scene="dragon"] .at-effort-slider[data-dragging="true"] .at-effort-thumb {
+  box-shadow:
+    inset 0 1px 0 rgba(250, 255, 253, 0.98),
+    0 0 0 1px rgba(246, 253, 250, 0.88),
+    0 6px 14px rgba(10, 48, 38, 0.24),
     0 0 16px rgba(var(--ink), 0.44);
 }
 
@@ -2565,9 +2690,23 @@ html[data-ag-atelier="1"][data-ag-scene="beach"] {
     --at-glass-tint-strong: rgba(243, 241, 235, 0.98);
     --at-glass-tint-popover: rgba(245, 243, 237, 0.99);
   }
+
+  [data-ag-atelier="1"][data-ag-scene="dragon"] {
+    --at-glass-tint: rgba(235, 245, 241, 0.96);
+    --at-glass-tint-chrome: rgba(230, 241, 237, 0.97);
+    --at-glass-tint-strong: rgba(239, 246, 243, 0.98);
+    --at-glass-tint-popover: rgba(242, 248, 245, 0.99);
+  }
 }
 
 @media (forced-colors: active) {
+  [data-ag-atelier="1"] .at-scene-card.is-active,
+  [data-ag-atelier="1"] .at-scene-card[aria-pressed="true"] {
+    border-color: Highlight;
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+    box-shadow: none;
+  }
   [data-ag-atelier="1"] .at-switch {
     background: Canvas;
     border: 2px solid ButtonText;

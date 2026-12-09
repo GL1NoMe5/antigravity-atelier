@@ -6,7 +6,7 @@
  * Performance & Stability Architecture:
  *   - Uniform-guarded loop bounds (`int z = min(int(uRes.x), 0)`) prevent ANGLE/D3D11
  *     FXC static loop unrolling on Windows, cutting shader compile time from ~10s to <40ms.
- *   - Uses `KHR_parallel_shader_compile` + staggered idle pre-warming so all 3 worlds
+ *   - Uses `KHR_parallel_shader_compile` + staggered idle pre-warming so all 4 worlds
  *     compile off the main thread and switch instantaneously (<16ms, zero UI freeze).
  *   - Completely static locked 3D camera (zero mouse parallax, zero cursor distortion)
  *     with serene, minimalist ambient world animation (24 FPS active, 0 FPS hidden/off).
@@ -49,6 +49,18 @@ export const SCENE_PALETTES = Object.freeze({
     highlight: '#F5D6A8',
     swatches: Object.freeze(['#05060C', '#8C7AF0', '#C46BB8', '#F5D6A8', '#5A9CFF'])
   }),
+  dragon: Object.freeze({
+    id: 'dragon',
+    sidebar: '#E4EFEA',
+    canvas: '#B8CEC8',
+    card: '#EFF5F2',
+    raised: '#F5FAF8',
+    accent: '#0A7855',
+    accent2: '#075E42',
+    text: '#0A211C',
+    highlight: '#C9983A',
+    swatches: Object.freeze(['#DCEAE5', '#8DB3A8', '#255249', '#16A864', '#D4A548'])
+  }),
   off: Object.freeze({
     id: 'off',
     sidebar: '#0E0E10',
@@ -67,8 +79,8 @@ export function getSceneColors(scene) {
   return SCENE_PALETTES[scene] || SCENE_PALETTES.milkyway;
 }
 
-const VALID_SCENES = new Set(['milkyway', 'underwater', 'beach', 'off']);
-const RENDERABLE_SCENES = Object.freeze(['milkyway', 'underwater', 'beach']);
+const VALID_SCENES = new Set(['milkyway', 'underwater', 'beach', 'dragon', 'off']);
+const RENDERABLE_SCENES = Object.freeze(['milkyway', 'underwater', 'beach', 'dragon']);
 const MONO_STACK = '"JetBrains Mono", "Cascadia Mono", "Cascadia Code", Consolas, "Courier New", monospace';
 const MAX_DPR = 1.5;
 const MAX_ATLAS_DPR = 2;
@@ -1231,6 +1243,905 @@ void main() {
 `;
 
 /* ==========================================================================
+   SCENE 4: 3D MISTY CHINESE MOUNTAIN VILLAGE, BRIDGES, STAIRS & MYTHIC DRAGON (dragon)
+   ========================================================================== */
+
+const FRAG_DRAGON = GLSL_COMMON + `
+const vec2 SPIRE_C = vec2(0.0, 6.2);
+const float DRAGON_ARC = 9.15; // ~1.46 fluid sinuous turns weaving around the upper sacred massif
+
+// Hoisted per-frame invariants (scalar globals only — prevents D3D11 FXC register spilling)
+float gHeadAng;
+float gWaveT;
+vec3 gHeadPos, gHeadFwd, gHeadRight, gHeadUp;
+vec3 gLimbPos0, gLimbFwd0, gLimbRight0, gLimbUp0;
+vec3 gLimbPos1, gLimbFwd1, gLimbRight1, gLimbUp1;
+
+float safeAtan(float y, float x) {
+  return (abs(x) + abs(y) < 1e-5) ? 0.0 : atan(y, x);
+}
+
+// Living fluid silk-wave spine + analytical dS/du tangent (traveling radial & vertical S-undulations!)
+vec3 spineWithDerivLocal(float u, float t, out vec3 dS_du) {
+  float a = gHeadAng - u * DRAGON_ARC;
+  float ca = cos(a), sa = sin(a);
+  float w1 = a * 2.0 - 0.50;
+  float w2 = u * 7.8 - t * 1.35;
+  float w3 = a * 2.0 + gWaveT;
+  float w4 = u * 8.4 - t * 1.45 + 0.65;
+
+  float r = mix(2.95, 3.92, u) + 0.30 * cos(w1) + 0.46 * sin(w2);
+  float dr_du = (3.92 - 2.95) + 0.30 * (2.0 * DRAGON_ARC) * sin(w1) + 0.46 * 7.8 * cos(w2);
+
+  float neckLift = 0.18 * exp(-u * u * 26.0);
+  float y = mix(7.68, 4.86, u) + 0.28 * sin(w3) + 0.44 * sin(w4) + neckLift;
+  float dy_du = (4.86 - 7.68) - 0.28 * (2.0 * DRAGON_ARC) * cos(w3) + 0.44 * 8.4 * cos(w4) - 52.0 * u * neckLift;
+
+  dS_du = vec3(
+    dr_du * ca + r * sa * DRAGON_ARC,
+    dy_du,
+    dr_du * sa - r * ca * DRAGON_ARC
+  );
+  return vec3(ca * r, y, sa * r);
+}
+
+void initDragonInvariants(float t) {
+  gHeadAng = -2.85 + t * 0.21;
+  gWaveT = t * 0.34;
+
+  vec3 dH;
+  vec3 hL = spineWithDerivLocal(0.0, t, dH);
+  gHeadPos = vec3(hL.x + SPIRE_C.x, hL.y, hL.z + SPIRE_C.y);
+  // Regal, gently poised level dragon head gliding smoothly across fluid swimming waves
+  gHeadFwd = normalize(vec3(-dH.x, clamp(-dH.y * 0.14, -2.4, 3.2), -dH.z));
+  gHeadRight = normalize(cross(vec3(0.0, 1.0, 0.0), gHeadFwd));
+  gHeadUp = cross(gHeadFwd, gHeadRight);
+
+  vec3 dL0;
+  vec3 l0 = spineWithDerivLocal(0.18, t, dL0);
+  gLimbPos0 = vec3(l0.x + SPIRE_C.x, l0.y, l0.z + SPIRE_C.y);
+  gLimbFwd0 = normalize(-dL0);
+  gLimbRight0 = normalize(cross(vec3(0.0, 1.0, 0.0), gLimbFwd0));
+  gLimbUp0 = cross(gLimbFwd0, gLimbRight0);
+
+  vec3 dL1;
+  vec3 l1 = spineWithDerivLocal(0.54, t, dL1);
+  gLimbPos1 = vec3(l1.x + SPIRE_C.x, l1.y, l1.z + SPIRE_C.y);
+  gLimbFwd1 = normalize(-dL1);
+  gLimbRight1 = normalize(cross(vec3(0.0, 1.0, 0.0), gLimbFwd1));
+  gLimbUp1 = cross(gLimbFwd1, gLimbRight1);
+}
+
+// Fast zero-noise craggy Huangshan karst peak SDF (asymmetric leaning crags, sharp fractured ridges, stepped benches!)
+float sdKarstSpire(vec3 p, vec2 c, float h, float rBase, float rTop, vec2 rotSeed) {
+  float ty = clamp((p.y + 1.8) / (h + 1.8), 0.0, 1.0);
+  // Asymmetric organic karst lean near upper summit so peaks never look like symmetrical tents!
+  vec2 d = (p.xz - c) - rotSeed * ((ty * 0.22 + ty * ty * 0.18) * rBase);
+  float r = length(d);
+  float rBound = rBase * 1.50;
+  if (r > rBound + 1.8 && p.y < h + 1.4) return r - rBound;
+  vec2 dir = d / max(r, 1e-4);
+  float u0 = dir.x * rotSeed.x - dir.y * rotSeed.y;
+  float v0 = dir.x * rotSeed.y + dir.y * rotSeed.x;
+  float tw = (ty - 0.45) * 0.62;
+  vec2 uvR = normalize(vec2(u0 - v0 * tw, v0 + u0 * tw));
+  float u = uvR.x, v = uvR.y;
+  float c2 = u * u - v * v;
+  float s2 = 2.0 * u * v;
+  float c4 = c2 * c2 - s2 * s2;
+  float c3 = u * (4.0 * u * u - 3.0);
+  float s3 = v * (3.0 - 4.0 * v * v);
+
+  // Steep craggy karst silhouette: vertical sheer mid-walls + crisp sculpted summit taper
+  float cone = 1.0 - ty;
+  float sheer = sqrt(max(1.0 - ty * ty * ty, 0.0));
+  float profile = mix(cone, sheer, 0.28);
+  // Pronounced stepped Mount Hua / Huangshan geological cliff benches & ledges
+  float bench = 0.072 * sin(ty * 15.5 + u0 * 1.8) * smoothstep(0.95, 0.18, ty);
+  float rad = rBase * (profile + bench) + rTop * 0.14 * smoothstep(1.0, 0.78, ty);
+
+  // Sharp angular karst buttress fins extending high toward summit (craggy silhouette, zero tip glitches!)
+  float tipCalm = smoothstep(0.0, 0.42, r) * smoothstep(0.995, 0.90, ty);
+  float ridgeSharp = 0.26 * (1.0 - abs(c3)) + 0.19 * c4 + 0.16 * (abs(c2) - 0.5) + 0.12 * s3;
+  rad += (ridgeSharp - 0.08) * (0.48 + 0.52 * (1.0 - ty)) * rBase * tipCalm;
+
+  vec2 q2 = vec2(r - rad, p.y - h);
+  return (length(max(q2, 0.0)) + min(max(q2.x, q2.y), 0.0)) * 0.58;
+}
+
+// Flattened zero-loop Chinese house / pagoda tier SDF (eliminates triple-nested D3D11 FXC loop!):
+// flags: 0.0 = upper tier (no plinth), 1.0 = base floor (compact cliff plinth), 2.0 = crown tier (+ gold finial)
+vec2 sdChineseHouseTier(vec3 p, vec3 pos, vec3 sz, vec2 yawCS, float flags) {
+  vec3 dp = p - pos;
+  vec3 hp = vec3(dp.x * yawCS.x - dp.z * yawCS.y, dp.y, dp.x * yawCS.y + dp.z * yawCS.x);
+
+  vec2 res = vec2(9.0, 6.0);
+  if (flags > 0.5 && flags < 1.5) {
+    float slopeBack = clamp(-hp.y, 0.0, 0.72) * 0.42;
+    vec3 fQ = abs(hp - vec3(0.0, -0.28, slopeBack)) - vec3(sz.x * 1.12, 0.30, sz.z * 1.15);
+    res.x = (length(max(fQ, 0.0)) + min(max(fQ.x, max(fQ.y, fQ.z)), 0.0)) * 0.85;
+  }
+
+  // Warm rice-paper plaster & dark cedar timber walls with glowing lantern windows
+  vec3 wQ = abs(hp - vec3(0.0, sz.y * 0.50, 0.0)) - vec3(sz.x, sz.y * 0.50, sz.z);
+  float dWall = length(max(wQ, 0.0)) + min(max(wQ.x, max(wQ.y, wQ.z)), 0.0);
+  if (dWall < res.x) res = vec2(dWall, 7.0);
+
+  // Iconic tall concave sweeping Chinese tiled roof with upturned flying corner eaves (feiyan!)
+  vec3 rp = hp - vec3(0.0, sz.y * 0.96, 0.0);
+  float eW = sz.x * 1.50;
+  float eD = sz.z * 1.50;
+  float rx = abs(rp.x) / eW;
+  float rz = abs(rp.z) / eD;
+  float rE = max(rx, rz);
+  float cL = max(length(vec2(rx, rz)) - 0.88, 0.0);
+  float eaveFlare = (0.20 * rE * rE + 0.42 * cL * cL) * sz.y;
+  float uRoof = max(1.0 - rE, 0.0);
+  float roofTop = sz.y * 1.42 * (0.45 * uRoof + 0.55 * uRoof * uRoof) + eaveFlare;
+  float roofBot = eaveFlare - 0.046;
+  float dRoof = max((rE - 1.0) * min(eW, eD), max(rp.y - roofTop, roofBot - rp.y)) * 0.62;
+  if (dRoof < res.x) res = vec2(dRoof, 8.0);
+
+  // Burnished bronze-gold spire finial crowning top pagoda tiers
+  if (flags > 1.5) {
+    float dFinial = sdCapsule(hp, vec3(0.0, sz.y * 2.25, 0.0), vec3(0.0, sz.y * 2.25 + 0.38, 0.0), 0.028);
+    if (dFinial < res.x) res = vec2(dFinial, 3.0);
+  }
+  return res;
+}
+
+// Unified arched bridge & cliff-hugging carved staircase SDF (merges 2 loops into 1 for fast D3D11 FXC compile!)
+// isBridge=true: parabolic +Y stone arch + open crimson baluster railing (mat 6 & 9)
+// isBridge=false: parabolic -Z cliff-hugging stair flight + compact stone retaining apron (mat 10 & 6)
+vec2 sdBridgeOrStair(vec3 p, vec3 a, vec3 b, float curveAmt, float w, bool isBridge) {
+  vec3 ba = b - a;
+  float len = max(length(ba), 1e-4);
+  float t = dot(p - a, ba) / (len * len);
+  float tc = clamp(t, 0.0, 1.0);
+  vec3 c = a + ba * tc;
+  float arc = 4.0 * tc * (1.0 - tc);
+  if (isBridge) c.y += arc * curveAmt;
+  else c.z -= arc * curveAmt;
+
+  vec3 dp = p - c;
+  if (dot(dp, dp) > 1.25) return vec2(sqrt(dot(dp, dp)) - 0.72, 6.0);
+
+  vec3 fwd = normalize(vec3(ba.x, 0.0, ba.z) + vec3(1e-4, 0.0, 0.0));
+  vec3 right = vec3(-fwd.z, 0.0, fwd.x);
+  float dx = abs(dot(dp, right));
+  float dy = dp.y;
+  float dz = isBridge ? (abs(t - tc) * len) : abs(dot(dp, fwd));
+
+  if (isBridge) {
+    float thick = mix(0.24, 0.095, arc);
+    float dDeck = length(max(vec3(dx - w, abs(dy + thick * 0.5) - thick * 0.5, dz), 0.0)) - 0.018;
+    float rx = abs(dx - w);
+    float dTopRail = length(max(vec3(rx - 0.018, abs(dy - 0.165) - 0.022, dz), 0.0)) - 0.010;
+    float postPhase = abs(fract(tc * 11.0) - 0.5) * (len / 11.0);
+    float dPost = length(max(vec3(rx - 0.018, abs(dy - 0.085) - 0.085, max(dz, postPhase - 0.022)), 0.0)) - 0.008;
+    float dRail = min(dTopRail, dPost) * 0.85;
+    return (dRail < dDeck * 0.85) ? vec2(dRail, 9.0) : vec2(dDeck * 0.85, 6.0);
+  }
+  float dDeck = length(max(vec3(dx - w, abs(dy + 0.045) - 0.065, dz - 0.04), 0.0)) - 0.016;
+  float dCurb = length(max(vec3(abs(dx - w) - 0.022, abs(dy - 0.055) - 0.045, dz - 0.04), 0.0)) - 0.010;
+  float dSteps = min(dDeck, dCurb) * 0.82;
+  float dSupport = length(max(vec3(dx - w * 0.88, abs(dy + 0.24) - 0.20, dz - 0.03), 0.0)) - 0.014;
+  return (dSupport * 0.84 < dSteps) ? vec2(dSupport * 0.84, 6.0) : vec2(dSteps, 10.0);
+}
+
+// Redesigned mythic Chinese Long dragon body: serpentine musculature, fine serrated golden spine, feathered plume!
+vec2 evalDragonBody(vec3 q, float u, float t) {
+  vec3 dS;
+  vec3 s0 = spineWithDerivLocal(u, t, dS);
+  float du = clamp(dot(q - s0, dS) / max(dot(dS, dS), 1e-5), -0.042, 0.042);
+  float uRef = clamp(u + du, 0.0, 1.0);
+  s0 += dS * (uRef - u);
+  u = uRef;
+
+  vec3 T = normalize(-dS);
+  vec3 U = normalize(vec3(0.0, 1.0, 0.0) - T * T.y);
+  vec3 R = cross(U, T);
+
+  vec3 rel = q - s0;
+  float lx = dot(rel, R);
+  float ly = dot(rel, U);
+  float lz = dot(rel, T);
+
+  // Sleek serpentine imperial taper: graceful neck -> strong chest -> fluid undulating body -> fine whip tail
+  float neckCurve = mix(0.165, 0.250, smoothstep(0.0, 0.11, u));
+  float bodyTaper = mix(1.0, 0.19, smoothstep(0.34, 0.99, u));
+  float ribPulse = 1.0 + 0.04 * sin(u * 68.0);
+  float rBody = neckCurve * bodyTaper * ribPulse;
+
+  float dBody = length(vec3(lx * 1.06, ly * 0.94, lz)) - rBody;
+  vec2 res = vec2(dBody * 0.80, 2.0);
+
+  // Continuous fine serrated golden-jade dorsal spines (~30 crisp dragon teeth running along the spine!)
+  float finMask = smoothstep(0.02, 0.065, u) * smoothstep(0.92, 0.78, u);
+  if (finMask > 0.01) {
+    float sw = 0.5 + 0.5 * sin(u * 185.0);
+    float spikeWave = sw * sw * sw;
+    float finMinY = rBody * 0.48;
+    float finMaxY = rBody * (0.76 + 0.86 * spikeWave * finMask);
+    float finW = (0.020 + 0.012 * spikeWave) * smoothstep(0.015, 0.055, u) * mix(0.45, 1.0, finMask);
+    float dFin = length(vec3(lx, clamp(ly, finMinY, finMaxY) - ly, lz)) - finW;
+    if (dFin * 0.78 < res.x) res = vec2(dFin * 0.78, 3.0);
+  }
+
+  // Graceful feathered emerald-gold dragon tail plume / flame fan at whip tip (u = 0.88..1.0)
+  float plumeEnv = smoothstep(0.88, 0.955, u) * smoothstep(1.0, 0.975, u);
+  if (plumeEnv > 0.01) {
+    float featherWave = 0.68 + 0.32 * sin(u * 165.0);
+    float pH = (0.19 * plumeEnv) * featherWave;
+    float dPlumeUp = length(vec3(lx * 1.45, clamp(ly, 0.0, pH) - ly, lz)) - (0.024 * plumeEnv + 0.012);
+    float dPlumeDn = length(vec3(lx * 1.45, clamp(ly, -pH * 0.72, 0.0) - ly, lz)) - (0.020 * plumeEnv + 0.010);
+    float dPlume = min(dPlumeUp, dPlumeDn) * 0.78;
+    if (dPlume < res.x) res = vec2(dPlume, (abs(ly) > pH * 0.55) ? 3.0 : 2.0);
+  }
+  return res;
+}
+
+// 4 sleek swimming Chinese dragon limbs with swept elbow flame tufts & fanned ivory-gold claws
+vec2 evalDragonLimb(vec3 p, vec3 pos, vec3 rightV, vec3 upV, vec3 fwdV) {
+  vec3 dp = p - pos;
+  if (dot(dp, dp) > 0.95) return vec2(9.0, 2.0);
+  vec3 lp = vec3(dot(dp, rightV), dot(dp, upV), dot(dp, fwdV));
+  vec3 sp = vec3(abs(lp.x), lp.y, lp.z);
+  float dUpper = sdCapsule(sp, vec3(0.16, -0.04, 0.04), vec3(0.28, -0.15, -0.22), 0.056);
+  float dFore = sdCapsule(sp, vec3(0.28, -0.15, -0.22), vec3(0.31, -0.22, 0.06), 0.044);
+  float dTuft = sdCapsule(sp, vec3(0.28, -0.15, -0.22), vec3(0.36, -0.10, -0.46), 0.028);
+  float dLimb = smin(smin(dUpper, dFore, 0.045), dTuft, 0.035) * 0.84;
+  vec3 cp = vec3(abs(sp.x - 0.32), sp.y + 0.22, sp.z - 0.05);
+  float dC0 = sdCapsule(cp, vec3(0.0, 0.0, 0.0), vec3(0.0, -0.02, 0.20), 0.022);
+  float dC1 = sdCapsule(cp, vec3(0.0, 0.0, 0.0), vec3(0.10, -0.01, 0.16), 0.019);
+  float dClaw = min(dC0, dC1) * 0.84;
+  return (dClaw < dLimb) ? vec2(dClaw, 3.0) : vec2(dLimb, 2.0);
+}
+
+// Full 3D Redesigned Mythic Jade Dragon SDF (exact 3D nearest-turn selection -> ZERO cuts or seams!)
+vec2 mapDragon(vec3 p, float t) {
+  vec3 q = vec3(p.x - SPIRE_C.x, p.y, p.z - SPIRE_C.y);
+  float rXZ = length(q.xz);
+  float dShell = length(vec2(max(abs(rXZ - 3.45) - 2.35, 0.0), max(abs(q.y - 6.45) - 3.30, 0.0)));
+  if (dShell > 0.16) return vec2(dShell + 0.08, 2.0);
+
+  // Exact 3D Euclidean nearest-turn selection sharing shared-angle cos(2a)/sin(2a) (zero extra trig!)
+  float phi = safeAtan(q.z, q.x);
+  float dPhi0 = mod(gHeadAng - phi + 0.42, TAU) - 0.42;
+  float uA = clamp(dPhi0 / DRAGON_ARC, 0.0, 1.0);
+  float uB = clamp((dPhi0 + TAU) / DRAGON_ARC, 0.0, 1.0);
+  float aA = gHeadAng - uA * DRAGON_ARC;
+  float aB = gHeadAng - uB * DRAGON_ARC;
+  float c2A = 0.30 * cos(aA * 2.0 - 0.50);
+  float s2A = 0.28 * sin(aA * 2.0 + gWaveT);
+  float rA = mix(2.95, 3.92, uA) + c2A + 0.46 * sin(uA * 7.8 - t * 1.35);
+  float rB = mix(2.95, 3.92, uB) + 0.30 * cos(aB * 2.0 - 0.50) + 0.46 * sin(uB * 7.8 - t * 1.35);
+  float yA = mix(7.68, 4.86, uA) + s2A + 0.44 * sin(uA * 8.4 - t * 1.45 + 0.65) + ((uA < 0.14) ? 0.16 : 0.0);
+  float yB = mix(7.68, 4.86, uB) + 0.28 * sin(aB * 2.0 + gWaveT) + 0.44 * sin(uB * 8.4 - t * 1.45 + 0.65);
+  float angErrA = (dPhi0 < 0.0) ? (rA * dPhi0) : 0.0;
+  float angErrB = (dPhi0 + TAU > DRAGON_ARC) ? (rB * (dPhi0 + TAU - DRAGON_ARC)) : 0.0;
+  float dist2A = (rXZ - rA) * (rXZ - rA) + (q.y - yA) * (q.y - yA) + angErrA * angErrA;
+  float dist2B = (rXZ - rB) * (rXZ - rB) + (q.y - yB) * (q.y - yB) + angErrB * angErrB;
+  float uBest = (dist2A <= dist2B) ? uA : uB;
+
+  vec2 res = evalDragonBody(q, uBest, t);
+
+  vec3 dl0 = p - gLimbPos0;
+  vec3 dl1 = p - gLimbPos1;
+  bool useL0 = dot(dl0, dl0) <= dot(dl1, dl1);
+  vec2 limb = evalDragonLimb(
+    p,
+    useL0 ? gLimbPos0 : gLimbPos1,
+    useL0 ? gLimbRight0 : gLimbRight1,
+    useL0 ? gLimbUp0 : gLimbUp1,
+    useL0 ? gLimbFwd0 : gLimbFwd1
+  );
+  if (limb.x < res.x) res = limb;
+
+  // SLEEK, REGAL, LEAN CHINESE LONG DRAGON HEAD (compact analytic curves -> crisp silhouette & fast FXC!)
+  vec3 hd = p - gHeadPos;
+  if (dot(hd, hd) < 6.8) {
+    vec3 hp = vec3(dot(hd, gHeadRight), dot(hd, gHeadUp), dot(hd, gHeadFwd));
+    float sx = abs(hp.x);
+    vec3 sp = vec3(sx, hp.y, hp.z);
+
+    // Tapered sculpted snout + cranium + parted roaring lower jaw + streamlined swept collar mane
+    float dSkull = sdEllipsoid(hp - vec3(0.0, 0.12, 0.02), vec3(0.30, 0.24, 0.42));
+    float snT = clamp((hp.z - 0.16) / 1.16, 0.0, 1.0);
+    float dSnout = (length(vec3(hp.x, hp.y - (0.09 + 0.05 * snT * snT), hp.z - (0.16 + 1.16 * snT))) - mix(0.165, 0.105, snT)) * 0.85;
+    float dJaw = sdCapsule(hp, vec3(0.0, -0.09, 0.12), vec3(0.0, -0.25, 1.06), 0.080);
+    float dBrow = sdCapsule(sp, vec3(0.13, 0.25, 0.12), vec3(0.26, 0.28, 0.56), 0.068);
+    float dMane = smin(
+      sdCapsule(hp, vec3(0.0, 0.24, -0.10), vec3(0.0, 0.36, -0.92), 0.078),
+      sdCapsule(sp, vec3(0.22, 0.04, -0.04), vec3(0.32, 0.02, -0.80), 0.070),
+      0.09
+    );
+
+    float dHeadJade = smin(smin(smin(dSkull, dSnout, 0.11), dBrow, 0.065), smin(dJaw, dMane, 0.08), 0.06) * 0.84;
+    if (dHeadJade < res.x + 0.16) {
+      float mHead = smin(res.x, dHeadJade, 0.12);
+      res = (dHeadJade < res.x) ? vec2(mHead, 2.0) : vec2(mHead, res.y);
+    }
+
+    // Smooth curved quadratic Golden Stag Antlers + crisp upward crown fork tine!
+    float az = clamp(-0.02 - hp.z, 0.0, 1.36);
+    float aN = az * 0.735;
+    float dAntCurve = (length(vec3(sx - (0.13 + 0.34 * aN), hp.y - (0.24 + 0.22 * aN + 0.28 * aN * aN), hp.z - (-0.02 - az))) - mix(0.044, 0.024, aN)) * 0.78;
+    float dTine = sdCapsule(sp, vec3(0.27, 0.40, -0.58), vec3(0.42, 0.70, -0.78), 0.023);
+
+    // Two graceful flowing Golden Whiskers streaming smoothly outward & backward from snout sides
+    float wz = clamp(1.18 - hp.z, 0.0, 2.20);
+    float wNorm = wz * 0.454;
+    float wX = 0.14 + 0.46 * wNorm + 0.14 * sin(wz * 2.4 - t * 2.8);
+    float wY = 0.08 - 0.11 * wz + 0.13 * sin(wz * 2.2 - t * 3.0 + 0.6);
+    float dWhisker = (length(vec3(sx - wX, hp.y - wY, hp.z - (1.18 - wz))) - mix(0.032, 0.016, wNorm)) * 0.70;
+    float dBeard = sdCapsule(hp, vec3(0.0, -0.22, 0.65), vec3(0.0, -0.42, 0.24), 0.044);
+
+    float dHeadGold = min(min(dAntCurve, dTine), min(dWhisker, dBeard)) * 0.84;
+    if (dHeadGold < res.x) res = vec2(dHeadGold, 3.0);
+
+    float dEye = length(sp - vec3(0.24, 0.16, 0.46)) - 0.092;
+    if (dEye < res.x) res = vec2(dEye, 4.0);
+  }
+
+  return res;
+}
+
+// Constant architectural & karst spire tables (direct D3D11 constant-buffer loads -> fast FXC compile!)
+const vec4 SPIRE_CH[11] = vec4[11](
+  vec4(  0.00,  6.20, 10.15, 3.10), // 0: Central Mount Jade Main
+  vec4( -2.35,  6.05,  4.85, 1.80), // 1: Central Left Shoulder Crag
+  vec4(  2.35,  6.30,  5.10, 1.80), // 2: Central Right Shoulder Crag
+  vec4(  1.38,  6.95,  8.65, 1.50), // 3: Central Upper Right Summit Tooth
+  vec4( -0.20,  4.40,  2.95, 1.65), // 4: Central Lower Front Crag Buttress
+  vec4( -7.85,  8.65,  8.85, 3.15), // 5: Left Village Main Peak
+  vec4( -6.15,  6.90,  4.45, 2.05), // 6: Left Village Cliff Bluff
+  vec4(-10.35, 10.45,  9.65, 2.55), // 7: Left Tall Rear Karst Needle
+  vec4(  7.85,  8.65,  8.70, 3.15), // 8: Right Village Main Peak
+  vec4(  6.15,  6.90,  4.55, 2.05), // 9: Right Village Cliff Bluff
+  vec4( 10.45, 10.55,  9.55, 2.55)  // 10: Right Tall Rear Karst Needle
+);
+const vec4 SPIRE_RS[11] = vec4[11](
+  vec4(0.34,  0.362,  0.932, 0.0), vec4(0.30, -0.848, -0.530, 0.0),
+  vec4(0.30,  0.635, -0.773, 0.0), vec4(0.20, -0.540,  0.840, 0.0),
+  vec4(0.38,  0.780, -0.620, 0.0), vec4(0.32, -0.737,  0.675, 0.0),
+  vec4(0.38,  0.680,  0.730, 0.0), vec4(0.24,  0.983, -0.182, 0.0),
+  vec4(0.32,  0.087, -0.996, 0.0), vec4(0.38, -0.620,  0.780, 0.0),
+  vec4(0.24,  0.765,  0.644, 0.0)
+);
+// 14 village houses + 4 flattened upper pagoda tiers = 18 flat entries (ZERO triple-nested loop!)
+const vec4 HOUSE_POS_F[18] = vec4[18](
+  vec4(-5.30, 3.12, 5.55, 1.0), // 0: Left Grand Bridgehead Hall
+  vec4(-6.10, 2.15, 5.05, 1.0), // 1: Lower-Left Gorge Cottage
+  vec4(-6.50, 3.95, 5.85, 1.0), // 2: Mid-Left Terraced Teahouse
+  vec4(-7.10, 4.95, 6.25, 1.0), // 3: Upper-Left 2-Tier Watch-Pavilion (tier 1)
+  vec4(-5.20, 1.65, 4.65, 1.0), // 4: Lower-Left Misty Foot Cottage
+  vec4(-2.45, 3.16, 4.78, 1.0), // 5: Central-Left Bridgehead Gatehouse
+  vec4( 2.45, 3.16, 4.78, 1.0), // 6: Central-Right Bridgehead Shrine
+  vec4(-0.20, 1.85, 3.32, 1.0), // 7: Lower Pilgrimage Gatehouse
+  vec4( 0.85, 4.45, 4.18, 1.0), // 8: Mid-Cliff Hanging Monastery Hall
+  vec4(-0.72, 5.65, 4.48, 1.0), // 9: High 2-Tier Jade Summit Pagoda (tier 1)
+  vec4( 5.30, 3.12, 5.55, 1.0), // 10: Right Grand Bridgehead Inn
+  vec4( 6.10, 2.18, 5.05, 1.0), // 11: Lower-Right Cliffside Cottage
+  vec4( 6.50, 3.98, 5.85, 1.0), // 12: Mid-Right Terraced House
+  vec4( 7.10, 4.98, 6.25, 1.0), // 13: Soaring 3-Tier Right Pagoda (tier 1)
+  vec4(-7.10, 5.53, 6.25, 2.0), // 14: Upper-Left Watch-Pavilion (tier 2 + gold spire!)
+  vec4(-0.72, 6.23, 4.48, 2.0), // 15: High Jade Summit Pagoda (tier 2 + gold spire!)
+  vec4( 7.10, 5.53, 6.25, 0.0), // 16: Soaring Right Pagoda (tier 2)
+  vec4( 7.10, 5.99, 6.25, 2.0)  // 17: Soaring Right Pagoda (tier 3 + gold spire!)
+);
+const vec4 HOUSE_SZ_YAW[18] = vec4[18](
+  vec4(0.46, 0.36, 0.34,  0.28), vec4(0.42, 0.34, 0.32,  0.12),
+  vec4(0.42, 0.34, 0.32, -0.28), vec4(0.38, 0.34, 0.34,  0.12),
+  vec4(0.38, 0.32, 0.30,  0.12), vec4(0.42, 0.34, 0.32, -0.28),
+  vec4(0.42, 0.34, 0.32,  0.28), vec4(0.42, 0.34, 0.32,  0.12),
+  vec4(0.42, 0.34, 0.32,  0.28), vec4(0.38, 0.34, 0.34,  0.12),
+  vec4(0.46, 0.36, 0.34, -0.28), vec4(0.38, 0.32, 0.30,  0.12),
+  vec4(0.42, 0.34, 0.32,  0.12), vec4(0.38, 0.32, 0.35,  0.12),
+  vec4(0.28, 0.28, 0.25,  0.12), vec4(0.28, 0.28, 0.25,  0.12),
+  vec4(0.28, 0.26, 0.26,  0.12), vec4(0.21, 0.22, 0.19,  0.12)
+);
+// Unified 20-entry span table: 0..3 = 4 Arched Chasm Bridges, 4..19 = 16 Carved Mountain Stair Flights!
+const vec4 SPAN_A[20] = vec4[20](
+  vec4(-5.30, 3.12, 5.55, 0.54), // 0: Grand Upper-Left Chasm Bridge
+  vec4( 2.45, 3.16, 4.78, 0.54), // 1: Grand Upper-Right Chasm Bridge
+  vec4(-6.05, 2.15, 5.05, 0.38), // 2: Lower-Left Misty Ravine Footbridge
+  vec4( 2.62, 2.18, 4.22, 0.38), // 3: Lower-Right Misty Ravine Footbridge
+  vec4(-0.80, 0.92, 2.88, 0.16), // 4: Cloud sea -> Lower Gatehouse
+  vec4(-2.62, 2.18, 4.22, 0.16), // 5: Lower-Left Bridge -> Central-Left Bridgehead
+  vec4( 2.62, 2.18, 4.22, 0.16), // 6: Lower-Right Bridge -> Central-Right Bridgehead
+  vec4(-2.45, 3.16, 4.74, 0.26), // 7: Central-Left Bridgehead -> Front Switchback
+  vec4(-0.90, 3.78, 3.85, 0.26), // 8: Front Switchback -> Mid-Cliff Hanging Hall
+  vec4( 2.45, 3.16, 4.74, 0.26), // 9: Central-Right Bridgehead -> Mid-Cliff Hanging Hall
+  vec4( 0.85, 4.45, 4.12, 0.32), // 10: Mid-Cliff Hall -> Upper-Left Switchback
+  vec4(-1.38, 5.02, 4.48, 0.16), // 11: Upper-Left Switchback -> High 2-Tier Jade Pagoda
+  vec4(-5.15, 1.12, 4.42, 0.16), // 12: Left valley mist -> Foot Cottage -> Lower-Left Cottage
+  vec4(-6.10, 2.15, 5.00, 0.16), // 13: Lower-Left Cottage -> Left Grand Bridgehead Hall
+  vec4(-5.30, 3.12, 5.48, 0.16), // 14: Left Bridgehead -> Mid-Left Teahouse
+  vec4(-6.50, 3.95, 5.78, 0.16), // 15: Mid-Left Teahouse -> Upper-Left 2-Tier Watch-Pavilion
+  vec4( 5.65, 1.15, 4.65, 0.16), // 16: Right valley mist -> Lower-Right Cottage
+  vec4( 6.10, 2.18, 5.00, 0.16), // 17: Lower-Right Cottage -> Right Grand Bridgehead Inn
+  vec4( 5.30, 3.12, 5.48, 0.16), // 18: Right Bridgehead -> Mid-Right Terraced House
+  vec4( 6.50, 3.98, 5.78, 0.16)  // 19: Mid-Right House -> Soaring 3-Tier Right Mountain Pagoda
+);
+const vec4 SPAN_B[20] = vec4[20](
+  vec4(-2.45, 3.16, 4.78, 0.160), vec4( 5.30, 3.12, 5.55, 0.160),
+  vec4(-2.62, 2.18, 4.22, 0.135), vec4( 6.05, 2.18, 5.05, 0.135),
+  vec4(-0.20, 1.85, 3.30, 0.132), vec4(-2.45, 3.16, 4.74, 0.115),
+  vec4( 2.45, 3.16, 4.74, 0.115), vec4(-0.90, 3.78, 3.85, 0.132),
+  vec4( 0.85, 4.45, 4.12, 0.132), vec4( 0.85, 4.45, 4.12, 0.115),
+  vec4(-1.38, 5.02, 4.48, 0.132), vec4(-0.72, 5.65, 4.42, 0.132),
+  vec4(-6.10, 2.15, 5.00, 0.115), vec4(-5.30, 3.12, 5.48, 0.115),
+  vec4(-6.50, 3.95, 5.78, 0.115), vec4(-7.10, 4.95, 6.20, 0.115),
+  vec4( 6.10, 2.18, 5.00, 0.115), vec4( 5.30, 3.12, 5.48, 0.115),
+  vec4( 6.50, 3.98, 5.78, 0.115), vec4( 7.10, 4.98, 6.20, 0.115)
+);
+
+// Unified 3D Scene SDF: 11 Multi-Crag Huangshan Peaks + 14 Village Houses/Pagodas + 4 Bridges + 16 Stairways + Dragon!
+// Zero triple-nested loops + merged bridge/stair span loop -> minimal HLSL IR & rapid D3D11 FXC compile!
+vec2 mapScene(vec3 p) {
+  float t = uTime;
+  int z0 = loopZero();
+
+  // Deep misty valley floor hidden beneath billowing daytime cloud sea
+  vec2 res = vec2((p.y + 1.85 - vnoise2(p.xz * 0.22) * 0.45) * 0.85, 1.0);
+
+  // 1 & 2. Monumental Multi-Crag Huangshan Massifs (11 craggy spires via ONE branchless const-table loop!)
+  vec2 dc = p.xz - SPIRE_C;
+  float dc2 = dot(dc, dc);
+  bool inCenter = dc2 < 30.0;
+  bool rightSpur = dc.x >= 0.0;
+  bool rightSide = p.x >= 0.0;
+  float dCenter = inCenter ? 99.0 : max(length(dc) - 4.85, 0.14);
+  float dFlank = 99.0;
+
+  int kStart = inCenter ? 0 : 3;
+  int flankOff = rightSide ? 5 : 2;
+  for (int k = z0; k < 6; k++) {
+    if (k < kStart) continue;
+    int idx = (k == 0) ? 0 :
+              (k == 1) ? (rightSpur ? 2 : 1) :
+              (k == 2) ? ((p.y > 4.5) ? 3 : 4) : (k + flankOff);
+    vec4 ch = SPIRE_CH[idx];
+    vec4 rs = SPIRE_RS[idx];
+    float dK = sdKarstSpire(p, ch.xy, ch.z, ch.w, rs.x, rs.yz);
+    if (k < 3) {
+      dCenter = (k == 0) ? dK : smin(dCenter, dK, 0.58);
+    } else {
+      dFlank = (k == 3) ? dK : (k == 4) ? smin(dFlank, dK, 0.58) : min(dFlank, dK);
+    }
+  }
+  float dMtns = min(dCenter, dFlank);
+  if (dMtns < res.x) res = vec2(dMtns, 1.0);
+
+  // Rock-anchored Huangshan cliffside pine clusters (1 compact unified evaluation!)
+  vec3 pineAnchor = inCenter
+    ? (rightSpur ? vec3(1.85, 5.45, 5.95) : vec3(-1.95, 4.85, 5.85))
+    : (rightSide ? vec3(6.45, 6.15, 7.65) : vec3(-6.45, 6.05, 7.65));
+  vec3 pineP = p - pineAnchor;
+  if (dot(pineP, pineP) < 1.25) {
+    pineP.x *= inCenter ? (rightSpur ? 1.0 : -1.0) : (rightSide ? -1.0 : 1.0);
+    float dTrunk = sdCapsule(pineP, vec3(-0.52, -0.24, 0.05), vec3(0.22, 0.14, -0.02), 0.044);
+    float dPad1 = sdEllipsoid(pineP - vec3(0.26, 0.16, -0.02), vec3(0.36, 0.09, 0.24));
+    float dPad2 = sdEllipsoid(pineP - vec3(0.02, 0.25, 0.04), vec3(0.28, 0.08, 0.19));
+    float dPine = min(dTrunk, smin(dPad1, dPad2, 0.06)) * 0.85;
+    if (dPine < res.x) res = vec2(dPine, 5.0);
+  }
+
+  // 3, 4 & 5. Unified Single Architectural Loop: 14 Village Houses/Pagodas (0..17) + 4 Bridges (18..21) + 16 Stairs (22..37)!
+  // Collapsing 2 sequential nested loops into 1 slashes D3D11 FXC CFG/register-allocation compile time!
+  if (p.y > 0.5 && p.y < 7.8 && abs(p.x) < 8.4 && p.z > 2.2 && p.z < 7.6) {
+    for (int idx = z0; idx < 38; idx++) {
+      if (idx < 18) {
+        vec4 hpF = HOUSE_POS_F[idx];
+        if (abs(p.x - hpF.x) > 0.95 || abs(p.z - hpF.z) > 0.95 || p.y < hpF.y - 0.78 || p.y > hpF.y + 1.35) continue;
+        vec4 hsY = HOUSE_SZ_YAW[idx];
+        vec2 hYaw = vec2(sqrt(1.0 - hsY.w * hsY.w), hsY.w);
+        vec2 dh = sdChineseHouseTier(p, hpF.xyz, hsY.xyz, hYaw, hpF.w);
+        if (dh.x < res.x) res = dh;
+      } else {
+        int si = idx - 18;
+        vec4 sA = SPAN_A[si];
+        vec4 sB = SPAN_B[si];
+        bool isBr = (si < 4);
+        vec3 bMin = min(sA.xyz, sB.xyz) - vec3(0.42, 0.58, isBr ? 0.42 : 0.55);
+        vec3 bMax = max(sA.xyz, sB.xyz) + vec3(0.42, isBr ? 0.92 : 0.30, 0.42);
+        if (any(lessThan(p, bMin)) || any(greaterThan(p, bMax))) continue;
+        vec2 dSp = sdBridgeOrStair(p, sA.xyz, sB.xyz, sA.w, sB.w, isBr);
+        if (dSp.x < res.x) res = dSp;
+      }
+    }
+  }
+
+  // 6. Hero Redesigned 3D Mythic Jade Dragon
+  vec2 drg = mapDragon(p, t);
+  if (drg.x < res.x) res = drg;
+
+  return res;
+}
+
+// Bright Sunless Overcast Mountain Daylight Sky (NO sun & NO moon!) + 3 sharp jagged Guilin karst ranges
+vec3 evalDaylightBackdrop(vec3 rd, float t, out float bgDens, out float bgDist, out float bgMat, out vec3 bgViewN) {
+  int z0 = loopZero();
+  float h = clamp(rd.y, 0.0, 1.0);
+  vec3 zenith = vec3(0.557, 0.702, 0.682);
+  vec3 midSky = vec3(0.741, 0.839, 0.816);
+  vec3 horiz  = vec3(0.882, 0.929, 0.914);
+
+  vec3 col = mix(horiz, midSky, smoothstep(0.0, 0.24, h));
+  col = mix(col, zenith, smoothstep(0.22, 0.72, h));
+
+  float cloudMask = 0.0;
+  if (rd.y > 0.01) {
+    vec2 cUv = vec2(rd.x / max(rd.y + 0.24, 0.14), rd.z / max(rd.y + 0.24, 0.14)) * 0.75 + vec2(-t * 0.022, t * 0.006);
+    float rawC = fbm2(cUv) * 0.68 + vnoise2(cUv * 2.2 + vec2(3.7, 1.9)) * 0.32;
+    cloudMask = smoothstep(0.42, 0.78, rawC) * smoothstep(0.02, 0.16, rd.y) * smoothstep(0.74, 0.22, rd.y);
+    vec3 cloudCol = mix(vec3(0.68, 0.79, 0.78), vec3(0.87, 0.92, 0.90), smoothstep(0.45, 0.80, rawC));
+    col = mix(col, cloudCol, cloudMask * 0.62);
+  }
+
+  bgMat = 0.0;
+  bgDist = 62.0;
+  bgViewN = vec3(0.0, 0.0, 1.0);
+  bgDens = clamp(0.04 + 0.12 * smoothstep(0.36, 0.0, h) + cloudMask * 0.20, 0.04, 0.36);
+
+  float az = safeAtan(rd.x, max(rd.z, 0.08));
+  float centerDip = 1.0 - 0.34 * exp(-az * az * 7.5);
+
+  // Three receding sharp jagged Guilin / Huangshan karst silhouettes in ONE compact loopZero loop!
+  for (int L = z0; L < 3; L++) {
+    float lf = float(L);
+    float freq = 2.9 + lf * 0.9;
+    float ph = (L == 0) ? 0.45 : (L == 1) ? -1.50 : 2.10;
+    float baseY = 0.07 - lf * 0.05;
+    float amp1 = 0.195 - lf * 0.020;
+    float amp2 = 0.110 - lf * 0.017;
+    float peakY = (baseY + amp1 * pow(1.0 - abs(sin(az * freq + ph)), 1.95 + lf * 0.12)
+                + amp2 * pow(1.0 - abs(cos(az * freq * 2.04 - 1.1 + lf * 0.7)), 2.3 + lf * 0.1)
+                + (vnoise2(vec2(az * (14.0 + lf * 4.0), 2.3 + lf * 4.5)) - 0.5) * (0.042 - lf * 0.006))
+                * max(centerDip, 0.48 - lf * 0.05);
+    if (rd.y < peakY) {
+      float ridgeTex = vnoise2(vec2(az * (20.0 + lf * 5.0), rd.y * 28.0));
+      float valleyMist = smoothstep(peakY - 0.01, -0.06 - lf * 0.02, rd.y);
+      vec3 cDark = mix(vec3(0.56, 0.70, 0.68), vec3(0.21, 0.39, 0.37), lf * 0.5);
+      vec3 cLit  = mix(vec3(0.68, 0.80, 0.78), vec3(0.34, 0.52, 0.49), lf * 0.5);
+      vec3 cMist = mix(vec3(0.83, 0.90, 0.88), vec3(0.77, 0.86, 0.84), lf * 0.5);
+      col = mix(mix(cDark, cLit, ridgeTex * 0.55 + 0.22), cMist, valleyMist * (0.74 - lf * 0.03));
+      bgDens = clamp(0.18 + lf * 0.05 + (1.0 - valleyMist) * (0.14 + lf * 0.03), 0.12, 0.54);
+      bgDist = 52.0 - lf * 12.5;
+      bgMat = 0.50;
+      bgViewN = normalize(vec3(sin(az * freq) * (0.26 + lf * 0.04), 0.55 - lf * 0.03, 0.78));
+    }
+  }
+  return col;
+}
+
+void main() {
+  vec2 uv = (gl_FragCoord.xy - 0.5 * uRes) / uRes.y;
+  uv.x -= 0.07;
+  float t = uTime;
+  int z0 = loopZero();
+  initDragonInvariants(t);
+
+  // Grand mountain-gorge camera framing the multi-crag peaks, miniature tiered villages, 4 bridges, 16 stairs & dragon
+  vec3 ro = vec3(0.0, 2.80, -9.60);
+  vec3 ta = vec3(0.0, 4.18, 6.20);
+  mat3 cam = buildCamera(ro, ta);
+  vec3 rd = normalize(cam * vec3(uv, 1.38));
+
+  // Single-call-site unified raymarch (<=54 steps) + 4-tap tetrahedral normal (fast FXC compile!)
+  float dist = 0.0;
+  float maxDist = 33.0;
+  float matId = 0.0;
+  vec3 hitP = ro;
+  vec3 nAcc = vec3(0.0);
+  int phase = 0;
+  for (int i = z0; i < 58; i++) {
+    vec3 e = vec3(0.0);
+    vec3 sp;
+    if (phase == 0) {
+      sp = ro + rd * dist;
+    } else {
+      int ni = phase - 1;
+      e = 0.5773 * (2.0 * vec3((((ni + 3) >> 1) & 1), ((ni >> 1) & 1), (ni & 1)) - 1.0);
+      sp = hitP + e * 0.018;
+    }
+    vec2 h = mapScene(sp);
+    if (phase == 0) {
+      if (h.x < 0.013 + dist * 0.0010) {
+        matId = h.y;
+        hitP = sp;
+        phase = 1;
+      } else {
+        dist += h.x;
+        if (dist > maxDist || i >= 53) break;
+      }
+    } else {
+      nAcc += e * h.x;
+      phase += 1;
+      if (phase > 4) break;
+    }
+  }
+
+  vec3 viewN = vec3(0.0, 0.0, 1.0);
+  float metaDist = 62.0;
+  float metaMat = 0.0;
+  float asciiDens = 0.05;
+  vec3 col = vec3(0.0);
+
+  vec3 skyKey = normalize(vec3(-0.42, 0.84, -0.34));
+  vec3 skyRim = normalize(vec3(0.45, 0.68, 0.58));
+
+  float hitDist = (matId > 0.5) ? dist : maxDist;
+  bool isDragonHit = (matId > 1.5 && matId < 4.5);
+  bool isArchHit = (matId > 5.5);
+
+  if (matId > 0.5) {
+    vec3 p = hitP;
+    vec3 n = normalize(nAcc + vec3(0.0, 1e-5, 0.0));
+    vec3 geoN = n;
+
+    // Dramatic chiseled Huangshan granite cliff fracturing, vertical joint fissures & terraced rock ledges!
+    float rockStrata = 0.5;
+    float rockGrain = 0.5;
+    float cliffCrevice = 0.5;
+    if (matId < 1.5) {
+      vec2 vUvRock = vec2(p.x * 1.45 + p.z * 1.10, p.y * 0.45);
+      vec2 hUvRock = vec2(p.x * 0.85 - p.z * 0.65, p.y * 2.65 + p.x * 0.25);
+      float vVeins = fbm2(vUvRock);
+      float hLedge = fbm2(hUvRock);
+      float fineCrag = vnoise2(vec2(p.x * 3.8 + p.z * 2.6, p.y * 1.9));
+      float b0 = hLedge * 0.54 + vVeins * 0.46;
+      float bx = (vnoise2(vUvRock * 2.6 + vec2(0.14, 0.0)) - vnoise2(vUvRock * 2.6)) * 1.95
+               + (vnoise2(vec2(p.x * 4.5, p.y * 1.6) + vec2(0.12, 0.0)) - vnoise2(vec2(p.x * 4.5, p.y * 1.6))) * 0.95;
+      float by = (vnoise2(hUvRock * 2.6 + vec2(0.0, 0.14)) - vnoise2(hUvRock * 2.6)) * 2.15;
+      n = normalize(n - vec3(bx, by, bx * 0.72));
+      rockStrata = b0;
+      rockGrain = smoothstep(0.18, 0.80, vVeins * 0.56 + hLedge * 0.28 + fineCrag * 0.16);
+      cliffCrevice = smoothstep(0.24, 0.74, vVeins * 0.70 + fineCrag * 0.30);
+    }
+
+    viewN = vec3(dot(n, cam[0]), dot(n, cam[1]), dot(n, cam[2]));
+    metaDist = dist;
+
+    float diff = clamp(dot(n, skyKey), 0.0, 1.0);
+    float rimDiff = clamp(dot(n, skyRim), 0.0, 1.0);
+    float skyDiff = clamp(n.y * 0.5 + 0.5, 0.0, 1.0);
+    float mistBounce = clamp(-n.y * 0.5 + 0.5, 0.0, 1.0);
+    float fresnel = pow(clamp(1.0 - max(dot(n, -rd), 0.0), 0.0, 1.0), 2.2);
+
+    if (matId < 1.5) {
+      // Richly sculpted Huangshan / Mount Hua granite cliffs, mossy terraces, dark cliff pine patches & crisp waterfalls!
+      float mossNoise = fbm2(p.xz * 1.65 + vec2(p.y * 0.35));
+      float moss = smoothstep(0.16, 0.58, n.y) * smoothstep(0.24, 0.66, mossNoise + 0.18);
+      float cliffPine = smoothstep(0.32, 0.68, n.y) * smoothstep(0.34, 0.72, vnoise2(p.xz * 3.4)) * smoothstep(0.8, 2.8, p.y);
+      float streak = smoothstep(0.18, 0.76, vnoise2(vec2(p.x * 2.9 + p.z * 2.1, p.y * 0.32)));
+
+      vec3 rockShadow = vec3(0.068, 0.135, 0.148);
+      vec3 rockSlate  = vec3(0.210, 0.330, 0.335);
+      vec3 rockLight  = vec3(0.48, 0.59, 0.57);
+      vec3 albedo = mix(rockShadow, rockSlate, rockGrain * 0.80 + 0.12);
+      albedo = mix(albedo, rockLight, smoothstep(0.46, 0.78, rockStrata) * 0.68);
+      albedo *= (0.68 + 0.36 * cliffCrevice) * (0.76 + 0.28 * streak);
+      albedo = mix(albedo, vec3(0.072, 0.285, 0.180), moss * 0.80);
+      albedo = mix(albedo, vec3(0.038, 0.185, 0.112), cliffPine * 0.88);
+
+      vec3 lit = albedo * (vec3(0.48, 0.60, 0.60) * skyDiff + vec3(0.98, 1.00, 0.98) * diff * 0.96);
+      lit += vec3(0.56, 0.72, 0.70) * mistBounce * 0.14;
+      lit += vec3(0.76, 0.88, 0.86) * fresnel * (0.14 + 0.24 * rimDiff);
+
+      // Three delicate braided silver-silk waterfalls cascading from cliff terraces and dissolving into valley mist!
+      float wfWave = 0.055 * sin(p.y * 1.9 + p.z * 0.6);
+      float wf1 = exp(-pow((p.x - 1.46 + wfWave) * 12.0, 2.0)) * smoothstep(4.45, 4.05, p.y) * smoothstep(0.6, 2.1, p.y) * step(p.z, 5.9);
+      float wf2 = exp(-pow((p.x - 8.38 + wfWave) * 11.5, 2.0)) * smoothstep(5.65, 5.10, p.y) * smoothstep(0.6, 2.1, p.y) * step(p.z, 8.6);
+      float wf3 = exp(-pow((p.x + 8.38 - wfWave) * 11.5, 2.0)) * smoothstep(5.55, 5.00, p.y) * smoothstep(0.6, 2.1, p.y) * step(p.z, 8.6);
+      float wfMask = clamp((wf1 + wf2 + wf3) * smoothstep(0.62, 0.05, geoN.y), 0.0, 1.0);
+      if (wfMask > 0.02) {
+        float streakFlow = 0.52 + 0.48 * vnoise2(vec2(p.x * 26.0, p.y * 2.6 + t * 3.8));
+        float foam = 0.72 + 0.28 * sin(p.y * 10.5 + t * 5.2);
+        vec3 wfCol = mix(vec3(0.74, 0.88, 0.88), vec3(0.96, 1.00, 0.99), foam * streakFlow);
+        lit = mix(lit, wfCol, wfMask * (0.58 + 0.36 * streakFlow));
+      }
+
+      float aerial = 1.0 - exp(-max(0.0, dist - 14.0) * 0.048);
+      vec3 hazeCol = mix(vec3(0.74, 0.84, 0.82), vec3(0.84, 0.91, 0.89), smoothstep(14.0, 31.0, dist));
+      col = mix(lit, hazeCol, aerial * 0.76);
+      metaMat = (wfMask > 0.30) ? 0.25 : 0.50;
+      asciiDens = clamp(0.24 + (1.0 - diff) * 0.28 + (1.0 - rockGrain) * 0.22 + moss * 0.10, 0.16, 0.78);
+    } else if (matId < 2.5) {
+      // Redesigned Mythic Jade Dragon: luminous overlapping emerald scales + bright pale celadon-cream ribbed belly!
+      vec3 q = vec3(p.x - SPIRE_C.x, p.y, p.z - SPIRE_C.y);
+      float ang = safeAtan(q.z, q.x);
+      float scA = sin(ang * 24.0 + q.y * 8.4);
+      float scB = sin(q.y * 16.5 - ang * 9.5);
+      float scales = smoothstep(0.16, 0.76, abs(scA * scB));
+      float scaleGroove = smoothstep(0.0, 0.24, abs(scA * scB));
+
+      // Clearly legible pale celadon-cream ribbed ventral belly scutes brightened by mist bounce
+      float belly = smoothstep(-0.18, -0.64, n.y);
+      float scutePlate = smoothstep(0.08, 0.34, fract(ang * 14.0 + q.y * 3.6));
+      vec3 bellyCol = mix(vec3(0.46, 0.60, 0.48), vec3(0.84, 0.90, 0.76), scutePlate);
+
+      vec3 groovePine  = vec3(0.016, 0.21, 0.115);
+      vec3 vibrantJade = vec3(0.055, 0.58, 0.30);
+      vec3 sunlitJade  = vec3(0.22, 0.88, 0.49);
+      vec3 scaleCol = mix(groovePine, vibrantJade, 0.26 + 0.74 * scaleGroove);
+      scaleCol = mix(scaleCol, sunlitJade, scales * (0.30 + 0.48 * diff));
+      vec3 albedo = mix(scaleCol, bellyCol, belly * 0.80);
+
+      vec3 halfV = normalize(skyKey - rd);
+      float spec = pow(max(dot(n, halfV), 0.0), 28.0);
+      // Generous upward valley-mist bounce under the dragon so its belly & coils gleam instead of turning black!
+      vec3 lit = albedo * (vec3(0.46, 0.62, 0.54) * skyDiff + vec3(0.98, 1.00, 0.97) * diff * 0.96 + vec3(0.48, 0.64, 0.58) * mistBounce * 0.58);
+      lit += vec3(0.44, 0.95, 0.66) * spec * (0.48 + 0.34 * scales);
+      lit = mix(lit, vec3(0.015, 0.22, 0.12), fresnel * 0.30);
+
+      float dFog = 1.0 - exp(-max(0.0, dist - 13.0) * 0.044);
+      col = mix(lit, vec3(0.72, 0.84, 0.82), dFog * 0.46);
+      metaMat = 0.75;
+      asciiDens = clamp(0.42 + (1.0 - diff) * 0.22 + (1.0 - scaleGroove) * 0.16 + fresnel * 0.14 - belly * 0.12, 0.34, 0.86);
+    } else if (matId < 3.5) {
+      // Burnished Imperial Gold antlers, flowing whiskers, serrated spines, claws, tail plume & pagoda spire finials
+      vec3 goldShadow = vec3(0.34, 0.22, 0.04);
+      vec3 goldMid    = vec3(0.82, 0.62, 0.18);
+      vec3 goldHi     = vec3(1.00, 0.90, 0.52);
+      vec3 halfV = normalize(skyKey - rd);
+      float spec = pow(max(dot(n, halfV), 0.0), 32.0);
+      vec3 lit = mix(goldShadow, goldMid, 0.32 + 0.68 * diff) + goldHi * spec * 0.62;
+      lit = mix(lit, vec3(0.28, 0.18, 0.03), fresnel * 0.24);
+
+      float dFog = 1.0 - exp(-max(0.0, dist - 13.0) * 0.038);
+      col = mix(lit, vec3(0.76, 0.84, 0.80), dFog * 0.34);
+      metaMat = 0.75;
+      asciiDens = clamp(0.52 + (1.0 - diff) * 0.20 + fresnel * 0.14, 0.44, 0.86);
+    } else if (matId < 4.5) {
+      // Fierce glowing imperial amber-gold dragon eyes
+      col = vec3(1.00, 0.82, 0.22);
+      metaMat = 1.0;
+      asciiDens = 0.92;
+    } else if (matId < 5.5) {
+      // Dark conifer Huangshan cliff pine clusters
+      float needles = vnoise2(p.xy * 5.2 + vec2(p.z * 3.1));
+      vec3 pineDark = vec3(0.03, 0.14, 0.085);
+      vec3 pineLit  = vec3(0.10, 0.32, 0.19);
+      vec3 lit = mix(pineDark, pineLit, diff * 0.62 + needles * 0.38) * (0.56 + 0.48 * skyDiff);
+      float pFog = 1.0 - exp(-max(0.0, dist - 14.0) * 0.044);
+      col = mix(lit, vec3(0.74, 0.84, 0.82), pFog * 0.60);
+      metaMat = 0.75;
+      asciiDens = clamp(0.46 + (1.0 - diff) * 0.24 + needles * 0.14, 0.36, 0.82);
+    } else if (matId < 6.5) {
+      // Weathered carved mountain cliffstone arches, stair supports & village retaining walls (subtle fine masonry!)
+      float course = smoothstep(0.04, 0.14, fract(p.y * 8.2));
+      float blockJ = smoothstep(0.04, 0.12, fract((p.x + p.z) * 4.8 + floor(p.y * 8.2) * 0.5));
+      float mortar = 0.68 + 0.32 * course * blockJ;
+      float rockVar = vnoise2(p.xy * 4.2 + vec2(p.z * 2.1));
+      vec3 stoneCol = mix(vec3(0.30, 0.37, 0.36), vec3(0.56, 0.62, 0.59), rockVar * 0.65 + 0.25) * mortar;
+      // Blend mossy weathering softly into lower cliff foundation stones
+      float mossBlend = smoothstep(0.35, 0.75, vnoise2(p.xz * 3.2)) * smoothstep(0.4, -0.3, n.y);
+      stoneCol = mix(stoneCol, vec3(0.16, 0.30, 0.22), mossBlend * 0.38);
+      vec3 lit = stoneCol * (0.54 + 0.56 * diff + 0.18 * skyDiff);
+      float aFog = 1.0 - exp(-max(0.0, dist - 14.8) * 0.042);
+      col = mix(lit, vec3(0.75, 0.85, 0.83), aFog * 0.58);
+      metaMat = 0.50;
+      asciiDens = clamp(0.36 + (1.0 - diff) * 0.24 + (1.0 - mortar) * 0.16, 0.26, 0.78);
+    } else if (matId < 7.5) {
+      // Delicate Chinese mountain village walls: luminous ivory plaster, warm cedar beams & glowing amber windows!
+      float colBeam = smoothstep(0.09, 0.17, abs(fract((p.x + p.z) * 2.8) - 0.5));
+      float hBeam = smoothstep(0.05, 0.13, fract(p.y * 3.1));
+      float timber = colBeam * hBeam;
+      float winX = smoothstep(0.24, 0.13, abs(fract((p.x + p.z) * 2.8) - 0.5));
+      float winY = smoothstep(0.26, 0.11, abs(fract(p.y * 3.1) - 0.50));
+      float isWin = winX * winY * step(abs(n.y), 0.45);
+      vec3 plaster = vec3(0.92, 0.89, 0.81) * (0.66 + 0.42 * diff);
+      vec3 darkWood = vec3(0.26, 0.15, 0.09) * (0.58 + 0.48 * diff);
+      vec3 lit = mix(darkWood, plaster, timber);
+      lit = mix(lit, vec3(1.00, 0.80, 0.34), isWin * 0.88);
+      float aFog = 1.0 - exp(-max(0.0, dist - 15.2) * 0.038);
+      col = mix(lit, vec3(0.76, 0.85, 0.83), aFog * (isWin > 0.3 ? 0.25 : 0.48));
+      metaMat = (isWin > 0.45) ? 1.0 : 0.75;
+      asciiDens = clamp(0.30 + (1.0 - timber) * 0.28 + isWin * 0.34, 0.22, 0.84);
+    } else if (matId < 8.5) {
+      // Iconic curved upturned Chinese charcoal-indigo tiled pagoda roofs with fine ceramic ribs & ridge highlight!
+      float ribs = 0.65 + 0.35 * sin((p.x - p.z) * 34.0);
+      vec3 tileDark = vec3(0.085, 0.145, 0.185);
+      vec3 tileLit  = vec3(0.26, 0.36, 0.41);
+      vec3 lit = mix(tileDark, tileLit, diff * 0.65 + ribs * 0.35) * (0.72 + 0.42 * skyDiff);
+      lit += vec3(0.62, 0.74, 0.76) * fresnel * 0.30;
+      float aFog = 1.0 - exp(-max(0.0, dist - 14.8) * 0.040);
+      col = mix(lit, vec3(0.74, 0.84, 0.82), aFog * 0.50);
+      metaMat = 0.50;
+      asciiDens = clamp(0.52 + (1.0 - diff) * 0.24, 0.42, 0.86);
+    } else if (matId < 9.5) {
+      // Delicate vermilion-lacquer wooden bridge handrails & carved baluster posts
+      vec3 cedar = mix(vec3(0.38, 0.11, 0.09), vec3(0.68, 0.22, 0.15), 0.38 + 0.62 * diff);
+      float aFog = 1.0 - exp(-max(0.0, dist - 14.8) * 0.038);
+      col = mix(cedar, vec3(0.76, 0.85, 0.83), aFog * 0.44);
+      metaMat = 0.75;
+      asciiDens = clamp(0.56 + (1.0 - diff) * 0.22, 0.46, 0.86);
+    } else {
+      // Winding carved mountain stairs & pathways: LOTS OF FINE CRISP SUNLIT LIMESTONE STEPS (never zebra stripes!)
+      float stepPhase = fract(p.y * 12.8);
+      float isTread = smoothstep(0.28, 0.42, stepPhase);
+      float paverJoint = smoothstep(0.05, 0.14, abs(fract((p.x + p.z) * 6.5) - 0.5));
+      vec3 riserCol = vec3(0.28, 0.35, 0.35);
+      vec3 treadCol = vec3(0.76, 0.79, 0.73) * (0.88 + 0.12 * paverJoint);
+      vec3 stepCol = mix(riserCol, treadCol, isTread);
+      // Tiny warm golden stone-lantern glints perched softly along stairway landings
+      float lanternSpot = smoothstep(0.06, 0.015, abs(fract(p.y * 1.15) - 0.5)) * smoothstep(0.14, 0.03, abs(fract(p.x * 1.10) - 0.5)) * step(n.y, 0.45);
+      vec3 lit = stepCol * (0.58 + 0.52 * diff + 0.18 * skyDiff);
+      lit = mix(lit, vec3(0.98, 0.76, 0.34), lanternSpot * 0.82);
+      float aFog = 1.0 - exp(-max(0.0, dist - 15.2) * 0.042);
+      col = mix(lit, vec3(0.76, 0.85, 0.83), aFog * 0.50);
+      metaMat = 0.50;
+      asciiDens = clamp(0.28 + (1.0 - isTread) * 0.32 + (1.0 - diff) * 0.18, 0.22, 0.82);
+    }
+  } else {
+    col = evalDaylightBackdrop(rd, t, asciiDens, metaDist, metaMat, viewN);
+  }
+
+  // Lush layered volumetric daytime mist: thick billowing valley cloud sea + curling inter-peak scarves
+  float mistEnd = min(hitDist, 26.0);
+  float mistStart = 3.8;
+  if (mistEnd > mistStart) {
+    float stepLen = (mistEnd - mistStart) / 9.0;
+    vec3 mistAcc = vec3(0.0);
+    float trans = 1.0;
+    for (int i = z0; i < 9; i++) {
+      float sd = mistStart + (float(i) + 0.5) * stepLen;
+      vec3 vp = ro + rd * sd;
+      float altCap = smoothstep(7.2, 4.6, vp.y);
+      if (altCap > 0.01) {
+        // Thick billowing valley cloud sea below the lower village stairs & bridges
+        float valleyWave = 0.58 * sin(vp.x * 0.26 + vp.z * 0.18 - t * 0.14);
+        float lowSea = smoothstep(2.15 + valleyWave, -0.45, vp.y) * 1.32;
+        // Curling mid-mountain mist ribbon parting gently around the village & stairs while filling the gorges!
+        float centerPart = 0.38 + 0.62 * smoothstep(2.6, 6.0, length(vp.xz - vec2(0.0, 4.5)));
+        float scarfMod = smoothstep(0.24, 0.88, 0.5 + 0.5 * cos(vp.x * 0.28 + vp.z * 0.18 - t * 0.16));
+        float scarfY = 3.45 + 0.60 * sin(vp.x * 0.24 - vp.z * 0.16 + t * 0.12);
+        float midScarf = exp(-pow((vp.y - scarfY) * 1.18, 2.0)) * scarfMod * centerPart * 0.96;
+        // Rear upper cloud bank behind the central peak so back dragon coils veil dreamily in 3D depth
+        float rearBias = smoothstep(5.0, 9.8, vp.z);
+        float hiScarf = exp(-pow((vp.y - 5.65) * 1.25, 2.0)) * rearBias * 0.78;
+
+        vec3 mp = vp * vec3(0.18, 0.44, 0.18) + vec3(-t * 0.16, 0.0, t * 0.045);
+        float cn = vnoise3(mp) * 0.66 + vnoise2(mp.xz * 2.25 + vec2(mp.y * 1.45, 4.3)) * 0.34;
+        float dens = smoothstep(0.38, 0.78, cn) * (lowSea + midScarf + hiScarf) * altCap;
+
+        if (dens > 0.008) {
+          float puffTop = smoothstep(0.40, 0.82, cn) * 0.65 + smoothstep(-0.5, 4.8, vp.y) * 0.35;
+          vec3 localMist = mix(vec3(0.70, 0.81, 0.80), vec3(0.91, 0.96, 0.94), clamp(puffTop, 0.0, 1.0));
+
+          float a = 1.0 - exp(-dens * stepLen * 0.34);
+          mistAcc += trans * a * localMist;
+          trans *= (1.0 - a);
+        }
+      }
+    }
+    float mistAlpha = 1.0 - trans;
+    // Keep front-passing dragon coils & village/bridges/stairs sharp while rear coils & valleys swim in mist!
+    float veil = isDragonHit ? mix(0.20, 0.78, smoothstep(12.8, 20.5, hitDist)) : (isArchHit ? 0.62 : 1.0);
+    float mixAmt = mistAlpha * veil;
+    col = col * (1.0 - mixAmt) + mistAcc * veil;
+    if (!isDragonHit && !isArchHit && mistAlpha > 0.22) {
+      asciiDens = mix(asciiDens, clamp(0.10 + mistAlpha * 0.28, 0.08, 0.40), smoothstep(0.22, 0.68, mistAlpha));
+      if (metaMat < 0.10 && mistAlpha > 0.32) {
+        metaMat = 0.25;
+      }
+    }
+  }
+
+  // Eye-comfortable soft misty daylight tone curve (silky ceiling ~0.88 prevents white-screen fatigue!)
+  float peak = max(col.r, max(col.g, col.b));
+  float mapped = (peak * 0.88) / (0.88 + 0.14 * peak);
+  col = (peak > 1e-4) ? col * (mapped / peak) : col;
+  float lum = dot(col, vec3(0.299, 0.587, 0.114));
+  col = clamp(mix(vec3(lum), col, 1.12), 0.0, 0.90);
+  outColor = vec4(col, asciiDens);
+  outMeta = packMeta(viewN, metaDist, metaMat);
+}
+`;
+
+/* ==========================================================================
    PASS 2: CLEAN NORMAL- & DEPTH-AWARE ASCII COMPOSITOR
    ========================================================================== */
 
@@ -1365,9 +2276,10 @@ void main() {
     vec3 glyphCol;
     float inkAlpha;
     if (mat > 0.90 || colLum > 0.75) {
-      // Sun core, soft clouds, surf foam & sail stay warm sunlit cream-gold (never blinding #FFF)
-      glyphCol = mix(col, vec3(0.95, 0.92, 0.82), 0.46);
-      inkAlpha = mask * clamp(0.34 + dVal * 0.40, 0.0, 0.74);
+      // Preserve Beach's warm cream-gold sun/foam while keeping Dragon's cool silver-celadon mist crisp
+      vec3 hiTint = (uBaseBg.g > uBaseBg.b) ? vec3(0.89, 0.94, 0.92) : vec3(0.95, 0.92, 0.82);
+      glyphCol = mix(col, hiTint, 0.42);
+      inkAlpha = mask * clamp(0.30 + dVal * 0.38, 0.0, 0.70);
     } else {
       // Calm harmonious sunlit ink
       vec3 satInk = mix(vec3(colLum), col, 1.24) * mix(0.68, 0.80, prox);
@@ -1439,6 +2351,7 @@ const SCENE_BG_VEC3 = Object.freeze({
   underwater: hexToVec3(SCENE_PALETTES.underwater.canvas),
   beach: hexToVec3(SCENE_PALETTES.beach.canvas),
   milkyway: hexToVec3(SCENE_PALETTES.milkyway.canvas),
+  dragon: hexToVec3(SCENE_PALETTES.dragon.canvas),
   off: hexToVec3(SCENE_PALETTES.off.canvas)
 });
 
@@ -1641,7 +2554,8 @@ export function createAsciiBackground({
   const SCENE_SOURCES = {
     underwater: FRAG_UNDERWATER,
     beach: FRAG_BEACH,
-    milkyway: FRAG_MILKYWAY
+    milkyway: FRAG_MILKYWAY,
+    dragon: FRAG_DRAGON
   };
 
   function pollProgramReady(entry, isPost) {
@@ -1754,9 +2668,9 @@ export function createAsciiBackground({
     cols = Math.max(16, Math.round(W / cellW));
     rows = Math.max(12, Math.round(H / cellH));
 
-    // Crisp 3D raymarch FBO (600x340 ceiling keeps Beach palms, sailboat & waves sharp on 2K monitors)
-    fboW = Math.min(600, Math.max(cols, Math.round(W * 0.26)));
-    fboH = Math.min(340, Math.max(rows, Math.round(H * 0.26)));
+    // Crisp 3D raymarch FBO (800x450 ceiling keeps village eaves, bridges, stairs & Beach palms razor-sharp on 2K monitors)
+    fboW = Math.min(800, Math.max(cols, Math.round(W * 0.34)));
+    fboH = Math.min(450, Math.max(rows, Math.round(H * 0.34)));
 
     if (colorTex) gl.deleteTexture(colorTex);
     if (metaTex) gl.deleteTexture(metaTex);
@@ -1895,7 +2809,7 @@ export function createAsciiBackground({
     if (glState.postScene !== currentScene) {
       const bg3 = SCENE_BG_VEC3[currentScene] || SCENE_BG_VEC3.milkyway;
       gl.uniform3f(pu.uBaseBg, bg3[0], bg3[1], bg3[2]);
-      gl.uniform1f(pu.uLightMode, currentScene === 'beach' ? 1.0 : 0.0);
+      gl.uniform1f(pu.uLightMode, (currentScene === 'beach' || currentScene === 'dragon') ? 1.0 : 0.0);
       glState.postScene = currentScene;
     }
 

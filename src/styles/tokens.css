@@ -2,9 +2,9 @@
    Antigravity Atelier v0.4 — Quiet Luxury Scene-Driven Design Tokens
    Palette, optical glass materiality, specular bevels, and ambient elevation
    automatically follow data-ag-scene ("milkyway" | "underwater" | "beach" |
-   "off"). Strictly scoped to [data-ag-atelier="1"] so removing the attribute
-   instantly restores stock Antigravity UI cleanly.
-   Zero external font URLs. WCAG AA >= 4.5:1 verified across all 4 scenes.
+   "dragon" | "off"). Strictly scoped to [data-ag-atelier="1"] so removing
+   the attribute instantly restores stock Antigravity UI cleanly.
+   Zero external font URLs. WCAG AA >= 4.5:1 verified across all 5 scenes.
    ========================================================================== */
 
 [data-ag-atelier="1"],
@@ -549,6 +549,182 @@
   --at-effort-med: #056C70;
   --at-effort-high: #A54310;
   --at-effort-xhigh: #5432C2;
+
+  color-scheme: light;
+}
+
+[data-ag-atelier="1"][data-ag-scene="dragon"] {
+  /* Scene: Jade Dragon — Soft Misty Celadon & Porcelain Jade Daylight
+     Zero harsh #FFFFFF glare; porcelain-jade specular bevels & deep-pine ambient depth. */
+  --at-sidebar: rgba(230, 241, 237, 0.84);
+  --at-sidebar-solid: #E6F1ED;
+  --at-canvas: #B8CEC8;
+  --at-card: #EFF5F2;
+  --at-raised: rgba(242, 248, 245, 0.90);
+  --at-code-bg: rgba(227, 238, 234, 0.94);
+
+  --at-scrim-center: rgba(214, 231, 226, 0.34);
+  --at-scrim-edge: rgba(214, 231, 226, 0);
+
+  --at-surface-glass: rgba(242, 250, 247, 0.58);
+  --at-surface-panel: rgba(244, 250, 248, 0.64);
+  --at-surface-popover: rgba(242, 248, 245, 0.88);
+  --at-glass-tint: rgba(242, 250, 247, 0.58);
+  --at-glass-tint-chrome: rgba(236, 246, 242, 0.68);
+  --at-glass-tint-strong: rgba(245, 251, 248, 0.70);
+  --at-glass-tint-popover: rgba(242, 248, 245, 0.87);
+  --at-glass-tint-code: rgba(228, 240, 236, 0.84);
+  --at-glass-filter: blur(18px) saturate(140%) brightness(1.04);
+  --at-glass-filter-chrome: blur(18px) saturate(136%) brightness(1.03);
+  --at-glass-filter-popover: blur(20px) saturate(138%) brightness(1.02);
+  --at-glass-filter-code: blur(12px) saturate(124%) brightness(1.01);
+
+  /* Translucent misty celadon liquid-glass message boxes */
+  --at-msg-box-rgb-top: 250, 255, 253;
+  --at-msg-box-rgb-bot: 236, 247, 243;
+  --at-msg-box-user-rgb-top: 244, 253, 249;
+  --at-msg-box-user-rgb-bot: 229, 244, 238;
+  --at-msg-box-toolbar-rgb: 242, 250, 247;
+  --at-msg-box-border: rgba(248, 253, 251, 0.62);
+  --at-msg-box-toolbar-border: rgba(248, 253, 251, 0.68);
+  --at-msg-box-filter: blur(18px) saturate(140%) brightness(1.05);
+  --at-msg-box-toolbar-filter: blur(14px) saturate(136%) brightness(1.04);
+  --at-msg-box-shadow:
+    inset 0 1px 0 rgba(250, 255, 253, 0.84),
+    0 12px 32px rgba(9, 48, 38, 0.11),
+    0 2px 6px rgba(9, 48, 38, 0.06);
+  --at-msg-box-user-shadow:
+    inset 0 1px 0 rgba(250, 255, 253, 0.86),
+    0 8px 22px rgba(9, 48, 38, 0.10);
+  --at-msg-box-toolbar-shadow:
+    inset 0 1px 0 rgba(250, 255, 253, 0.84),
+    0 4px 12px rgba(9, 48, 38, 0.08);
+
+  /* Porcelain-jade specular bevels & crisp deep-pine hairlines */
+  --at-border: rgba(12, 56, 44, 0.125);
+  --at-border-strong: rgba(12, 56, 44, 0.21);
+  --at-hairline-subtle: rgba(12, 56, 44, 0.088);
+  --at-glass-edge: rgba(12, 56, 44, 0.135);
+  --at-glass-edge-popover: rgba(12, 56, 44, 0.18);
+  --at-glass-spec: rgba(246, 252, 249, 0.80);
+  --at-glass-spec-strong: rgba(248, 254, 251, 0.88);
+  --at-glass-inner-ring: rgba(246, 252, 249, 0.30);
+  --at-glass-sheen: linear-gradient(
+    180deg,
+    rgba(246, 253, 250, 0.36) 0%,
+    rgba(246, 253, 250, 0.09) 34%,
+    rgba(246, 253, 250, 0) 68%,
+    rgba(235, 245, 241, 0.12) 100%
+  );
+  --at-glass-caustic: radial-gradient(
+    115% 75% at 0% 0%,
+    rgba(242, 253, 248, 0.36) 0%,
+    rgba(242, 253, 248, 0) 48%
+  );
+  --at-inset-hi: inset 0 1px 0 rgba(246, 252, 249, 0.82);
+
+  /* Soft deep-pine ambient elevation shadows */
+  --at-shadow-card:
+    inset 0 1px 0 var(--at-glass-spec),
+    inset 0 0 0 1px var(--at-glass-inner-ring),
+    0 14px 34px rgba(10, 48, 38, 0.12),
+    0 4px 12px rgba(10, 48, 38, 0.07),
+    0 1px 2px rgba(10, 48, 38, 0.05);
+  --at-shadow-composer:
+    inset 0 1px 0 var(--at-glass-spec-strong),
+    inset 0 0 0 1px rgba(246, 252, 249, 0.34),
+    0 16px 38px rgba(10, 48, 38, 0.14),
+    0 4px 12px rgba(10, 48, 38, 0.08),
+    0 1px 2px rgba(10, 48, 38, 0.05);
+  --at-shadow-composer-focus:
+    inset 0 1px 0 rgba(248, 254, 251, 0.92),
+    0 0 0 3px rgba(10, 120, 85, 0.16),
+    0 20px 44px rgba(10, 48, 38, 0.17),
+    0 5px 14px rgba(10, 48, 38, 0.09);
+  --at-shadow-float:
+    inset 0 1px 0 var(--at-glass-spec-strong),
+    inset 0 0 0 1px rgba(246, 252, 249, 0.36),
+    0 24px 52px rgba(10, 46, 37, 0.17),
+    0 7px 18px rgba(10, 46, 37, 0.09),
+    0 1px 3px rgba(10, 46, 37, 0.06);
+  --at-shadow-sidebar:
+    inset -1px 0 0 rgba(246, 252, 249, 0.54),
+    10px 0 28px rgba(10, 48, 38, 0.085);
+  --at-shadow-recessed:
+    inset 0 1px 3px rgba(10, 48, 38, 0.08),
+    0 1px 0 rgba(246, 252, 249, 0.65);
+
+  --at-hover-bg: rgba(10, 66, 50, 0.072);
+  --at-hover-subtle: rgba(10, 66, 50, 0.044);
+  --at-control-bg: rgba(10, 62, 48, 0.105);
+  --at-control-muted: rgba(10, 62, 48, 0.066);
+  --at-control-strong: rgba(10, 62, 48, 0.165);
+  --at-sidebar-hover: rgba(10, 62, 48, 0.115);
+  --at-sidebar-muted: rgba(10, 62, 48, 0.068);
+  --at-active-row-bg: linear-gradient(180deg, rgba(245, 251, 248, 0.94) 0%, rgba(226, 241, 235, 0.86) 100%);
+  --at-active-row-shadow:
+    inset 0 1px 0 rgba(248, 254, 251, 0.92),
+    inset 0 0 0 1px rgba(10, 102, 74, 0.14),
+    0 2px 7px rgba(10, 48, 38, 0.075);
+  --at-chip-bg: rgba(12, 68, 52, 0.065);
+  --at-trigger-bg: linear-gradient(180deg, rgba(245, 251, 248, 0.88) 0%, rgba(231, 243, 238, 0.78) 100%);
+  --at-trigger-hover-bg: linear-gradient(180deg, rgba(248, 253, 250, 0.96) 0%, rgba(235, 246, 241, 0.90) 100%);
+  --at-trigger-shadow:
+    inset 0 1px 0 rgba(248, 254, 251, 0.90),
+    0 1px 3px rgba(10, 48, 38, 0.08);
+  --at-user-tint: rgba(10, 120, 85, 0.085);
+  --at-user-border: rgba(10, 92, 68, 0.18);
+  --at-recessed-bg: rgba(12, 66, 50, 0.055);
+  --at-code-header-bg: linear-gradient(180deg, rgba(12, 66, 50, 0.058) 0%, rgba(12, 66, 50, 0.028) 100%);
+  --at-code-header-border: rgba(12, 56, 44, 0.11);
+  --at-code-well-shadow: inset 0 2px 6px rgba(10, 48, 38, 0.055);
+  --at-scene-card-bg: #DCEAE5;
+  --at-scene-label-bg: rgba(239, 246, 243, 0.95);
+
+  --at-range-track: rgba(12, 58, 46, 0.16);
+  --at-range-fill-start: #075E42;
+  --at-range-thumb-bg: linear-gradient(180deg, #F7FCFA 0%, #DFECE7 100%);
+  --at-range-thumb-border: rgba(12, 58, 46, 0.24);
+  --at-range-thumb-shadow:
+    inset 0 1px 0 rgba(250, 255, 253, 0.95),
+    0 1px 4px rgba(10, 48, 38, 0.22),
+    0 0 0 0.5px rgba(12, 58, 46, 0.16);
+  --at-switch-track: rgba(12, 64, 50, 0.16);
+  --at-switch-thumb-bg: linear-gradient(180deg, #F7FCFA 0%, #E2EFEA 100%);
+  --at-scrollbar-thumb: rgba(12, 58, 46, 0.20);
+  --at-scrollbar-thumb-hover: rgba(12, 58, 46, 0.34);
+
+  /* Crisp deep pine-ink text for effortless readability over misty celadon glass */
+  --at-text: #091E19;
+  --at-text-2: #16362E;
+  --at-muted: #2B5248;
+
+  /* Imperial Jade daylight accent */
+  --at-accent: #0A7855;
+  --at-accent-2: #075E42;
+  --at-accent-fg: #F5FAF8;
+  --at-accent-soft: rgba(10, 120, 85, 0.13);
+  --at-accent-glow: rgba(10, 120, 85, 0.26);
+  --at-selection-bg: rgba(10, 120, 85, 0.20);
+  --at-focus-ring: rgba(10, 120, 85, 0.48);
+
+  --at-diff-add: #086644;
+  --at-diff-add-bg: rgba(8, 102, 68, 0.11);
+  --at-diff-del: #A62638;
+  --at-diff-del-bg: rgba(166, 38, 56, 0.105);
+
+  /* Dark-ink syntax tokens harmonized with celadon porcelain & antique gold */
+  --at-tok-kw: #066348;
+  --at-tok-fn: #8C5506;
+  --at-tok-str: #0F6A52;
+  --at-tok-type: #3E469C;
+  --at-tok-num: #9E3D22;
+  --at-tok-com: #3D5B53;
+
+  --at-effort-low: #056191;
+  --at-effort-med: #076D52;
+  --at-effort-high: #A34210;
+  --at-effort-xhigh: #5232BE;
 
   color-scheme: light;
 }

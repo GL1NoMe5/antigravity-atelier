@@ -9,7 +9,7 @@
  *   - Dynamic `levels` & `setLevels(levels, activeLevel)` preserving active
  *     spring glide when stop topology is unchanged.
  *   - Quiet-luxury elemental craft tuned for both smoked dark glass and soft
- *     daylight `beach` frosted linen glass:
+ *     daylight `beach` / `dragon` frosted glass:
  *       * Low (Frost):    crystalline silver-ice / glacier sapphire refraction
  *       * Medium (Liquid): velvety sapphire-aqua meniscus & silky caustics
  *       * High (Vapor):   champagne-amber & rose-copper thermal luminance
@@ -27,7 +27,8 @@ const LEVEL_CATALOG = Object.freeze({
 });
 
 const DEFAULT_LEVEL_IDS = Object.freeze(['low', 'medium', 'high', 'xhigh']);
-const VALID_SCENES = new Set(['milkyway', 'underwater', 'beach', 'off']);
+const VALID_SCENES = new Set(['milkyway', 'underwater', 'beach', 'dragon', 'off']);
+const LIGHT_SCENES = new Set(['beach', 'dragon']);
 const MAX_DPR = 2;
 const THUMB_HALF_W = 6; // 12px precision crystal thumb -> 0% to 100% full trough travel
 const MAX_PARTICLES = 88;
@@ -64,7 +65,7 @@ const ULTRA_STOPS_DARK = Object.freeze([
   Object.freeze([126, 166, 248])   // celestial sapphire-iris
 ]);
 
-// Jewel-like prismatic opal spectrum tuned for soft daylight `beach` frosted linen
+// Jewel-like prismatic opal spectrum tuned for soft daylight `beach` & `dragon` frosted glass
 const ULTRA_STOPS_LIGHT = Object.freeze([
   Object.freeze([14, 148, 184]),   // aquamarine sapphire
   Object.freeze([38, 112, 214]),   // royal sapphire
@@ -127,6 +128,10 @@ function normalizeLevels(rawLevels) {
     return DEFAULT_LEVEL_IDS.map((id) => LEVEL_CATALOG[id]);
   }
   return out;
+}
+
+export function isLightEffortScene(scene) {
+  return typeof scene === 'string' && LIGHT_SCENES.has(scene);
 }
 
 function resolveScene(scene, palette) {
@@ -209,8 +214,9 @@ export function createEffortSlider({
   const reduced = () => userReduced || osReduced;
 
   function isLightScene() {
-    if (currentScene === 'beach') return true;
-    return typeof document !== 'undefined' && document.documentElement?.getAttribute('data-ag-scene') === 'beach';
+    if (isLightEffortScene(currentScene)) return true;
+    const attr = typeof document !== 'undefined' ? document.documentElement?.getAttribute('data-ag-scene') : null;
+    return isLightEffortScene(attr);
   }
 
   // Spring physics: pos in detent units [0 .. activeLevels.length - 1]
