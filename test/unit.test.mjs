@@ -48,14 +48,20 @@ import {
 } from '../src/runtime/bundle-builder.mjs';
 import {
   REMOTE_DEBUG_FLAG,
+  STARTUP_SHORTCUT_NAME,
   addDebugFlagToArgs,
   stripDebugFlagFromArgs,
   createMockLnkBuffer,
+  createStartupLnkBuffer,
   parseLnkBuffer,
+  isAntigravityShortcutMeta,
   addDebugFlagToLnkBuffer,
   stripDebugFlagFromLnkBuffer,
   patchShortcutsWithDebugFlag,
   revertShortcutsDebugFlag,
+  installStartupAutoStart,
+  getStartupAutoStartStatus,
+  removeStartupAutoStart,
   uninstallAtelier,
 } from '../src/runtime/uninstall.mjs';
 
@@ -482,12 +488,14 @@ test('cli connectors: install, remove, and injector argument parsers and isolate
     mode: 'status',
     dryRun: false,
     patchShortcuts: true,
+    enableStartup: true,
     injectIfLive: true,
     startWatcher: false,
     port: undefined,
     json: true,
     help: false,
   });
+  assert.equal(parseInstallArgs(['--start', '--no-startup']).enableStartup, false);
   assert.equal(parseInstallArgs(['--start']).startWatcher, true);
   assert.equal(parseRemoveArgs(['--dry-run', '--port=9222']).dryRun, true);
   assert.equal(parseRemoveArgs(['--dry-run', '--port=9222']).port, '9222');
@@ -836,6 +844,7 @@ test('uninstall: isolated temp-dir shortcut patch/revert and full uninstallAteli
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'ag-atelier-uninstall-test-'));
   try {
     const lnkPath = path.join(tmpDir, 'Antigravity.lnk');
+    const startupDir = path.join(tmpDir, 'Startup');
     const backupDir = path.join(tmpDir, 'backups');
     const cfgPath = path.join(tmpDir, '.gemini', 'config', 'antigravity-atelier.json');
     const pluginDir = path.join(tmpDir, '.gemini', 'config', 'plugins', 'antigravity-atelier');
@@ -849,6 +858,23 @@ test('uninstall: isolated temp-dir shortcut patch/revert and full uninstallAteli
     await fs.mkdir(pluginDir, { recursive: true });
     await fs.writeFile(path.join(pluginDir, 'marker.txt'), 'ok', 'utf8');
 
+    const startupRes = await installStartupAutoStart({
+      pluginDir,
+      startupDir,
+      nodePath: process.execPath,
+    });
+    assert.equal(startupRes.supported, true);
+    assert.equal(startupRes.installed, true);
+    assert.ok(startupRes.path.endsWith(STARTUP_SHORTCUT_NAME));
+    const startupParsed = parseLnkBuffer(await fs.readFile(startupRes.path));
+    assert.equal(startupParsed.isValid, true);
+    assert.equal(startupParsed.localBasePath, path.resolve(process.execPath));
+    assert.ok(startupParsed.arguments.includes('start.mjs'));
+    // Must NEVER be misclassified as an Antigravity app shortcut
+    assert.equal(isAntigravityShortcutMeta(startupParsed, startupRes.path), false);
+    const stBefore = await getStartupAutoStartStatus({ startupDir });
+    assert.equal(stBefore.enabled, true);
+
     const patchRes = await patchShortcutsWithDebugFlag({
       shortcutPaths: [lnkPath],
       backupDir,
@@ -857,43 +883,59 @@ test('uninstall: isolated temp-dir shortcut patch/revert and full uninstallAteli
     assert.equal(parseLnkBuffer(await fs.readFile(lnkPath)).arguments, REMOTE_DEBUG_FLAG);
 
     const dryReport = await uninstallAtelier({
+      homeDir: tmpDir,
       configPath: cfgPath,
       pluginDir,
       lockFilePath: lockPath,
       watchLogPath,
       shortcutPaths: [lnkPath],
+      startupDir,
       skipCdp: true,
       dryRun: true,
     });
     assert.equal(dryReport.ok, true);
     assert.equal(dryReport.dryRun, true);
     assert.equal(dryReport.shortcuts.revertedCount, 1);
+    assert.equal(dryReport.startupAutoStart.wouldRemove, true);
     assert.equal(dryReport.configFile.wouldRemove, true);
     assert.equal(dryReport.watchLog.wouldRemove, true);
     assert.equal(dryReport.pluginDir.wouldRemove, true);
 
     const report = await uninstallAtelier({
+      homeDir: tmpDir,
       configPath: cfgPath,
       pluginDir,
       lockFilePath: lockPath,
       watchLogPath,
       shortcutPaths: [lnkPath],
+      startupDir,
       skipCdp: true,
       dryRun: false,
     });
     assert.equal(report.ok, true);
     assert.equal(report.shortcuts.revertedCount, 1);
+    assert.equal(report.startupAutoStart.removed, true);
     assert.equal(report.configFile.removed, true);
     assert.equal(report.watchLog.removed, true);
     assert.equal(report.pluginDir.removed, true);
 
     assert.equal(Buffer.compare(await fs.readFile(lnkPath), origLnk), 0);
+    await assert.rejects(() => fs.stat(startupRes.path), { code: 'ENOENT' });
     await assert.rejects(() => fs.stat(cfgPath), { code: 'ENOENT' });
     await assert.rejects(() => fs.stat(watchLogPath), { code: 'ENOENT' });
     await assert.rejects(() => fs.stat(pluginDir), { code: 'ENOENT' });
 
     const secondRevert = await revertShortcutsDebugFlag({ shortcutPaths: [lnkPath] });
     assert.equal(secondRevert.revertedCount, 0);
+    const secondStartupRemove = await removeStartupAutoStart({ startupDir });
+    assert.equal(secondStartupRemove.removed, false);
+
+    // Pure-Node createStartupLnkBuffer sets SW_SHOWMINNOACTIVE (7) by default
+    const rawStartupBuf = createStartupLnkBuffer({
+      targetPath: 'C:\\Program Files\\nodejs\\node.exe',
+      arguments: '"C:\\test\\start.mjs"',
+    });
+    assert.equal(rawStartupBuf.readUInt32LE(60), 7);
   } finally {
     await fs.rm(tmpDir, { recursive: true, force: true });
   }
@@ -1008,22 +1050,25 @@ test('setup GUI server: enforces 127.0.0.1 bind, CSRF token on POST, and full is
     });
     assert.equal(unauthRes.status, 403);
 
-    // POST /api/install with valid token installs plugin + patches mock shortcut
+    // POST /api/install with valid token installs plugin + patches mock shortcut + enables startup
     const instRes = await fetch(`${url}api/install`, {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
         'x-atelier-setup-token': token,
       },
-      body: JSON.stringify({ patchShortcuts: true, startWatcher: false }),
+      body: JSON.stringify({ patchShortcuts: true, enableStartup: true, startWatcher: false }),
     });
     assert.equal(instRes.status, 200);
     const instJson = await instRes.json();
     assert.equal(instJson.ok, true);
     assert.equal(instJson.status.pluginInstalled, true);
     assert.equal(instJson.report.shortcuts.patchedCount, 1);
+    if (process.platform === 'win32') {
+      assert.equal(instJson.status.startupAutoStart.enabled, true);
+    }
 
-    // POST /api/uninstall with valid token reverts shortcut & removes plugin losslessly
+    // POST /api/uninstall with valid token reverts shortcut, removes startup & removes plugin losslessly
     const unRes = await fetch(`${url}api/uninstall`, {
       method: 'POST',
       headers: {
@@ -1037,6 +1082,10 @@ test('setup GUI server: enforces 127.0.0.1 bind, CSRF token on POST, and full is
     assert.equal(unJson.ok, true);
     assert.equal(unJson.status.pluginInstalled, false);
     assert.equal(unJson.report.shortcuts.revertedCount, 1);
+    if (process.platform === 'win32') {
+      assert.equal(unJson.status.startupAutoStart.enabled, false);
+      assert.equal(unJson.report.startupAutoStart.removed, true);
+    }
     assert.equal(Buffer.compare(await fs.readFile(lnkPath), origLnk), 0);
   } finally {
     await new Promise((resolve) => server.close(resolve));

@@ -150,6 +150,8 @@ export async function startSetupServer(options = {}) {
     rootDir,
     homeDir: options.homeDir,
     shortcutPaths: options.shortcutPaths,
+    startupDir: options.startupDir,
+    startupShortcutPath: options.startupShortcutPath,
     skipCdp: Boolean(options.skipCdp)
   };
 
@@ -194,7 +196,10 @@ export async function startSetupServer(options = {}) {
             rootDir,
             homeDir: options.homeDir,
             shortcutPaths: options.shortcutPaths,
+            startupDir: options.startupDir,
+            startupShortcutPath: options.startupShortcutPath,
             patchShortcuts: body.patchShortcuts !== false,
+            enableStartup: body.enableStartup !== false,
             injectIfLive: !options.skipCdp,
             startWatcher: body.startWatcher !== false
           });
@@ -225,6 +230,8 @@ export async function startSetupServer(options = {}) {
           const report = await uninstallAtelier({
             homeDir: options.homeDir,
             shortcutPaths: options.shortcutPaths,
+            startupDir: options.startupDir,
+            startupShortcutPath: options.startupShortcutPath,
             skipCdp: Boolean(options.skipCdp),
             dryRun: false
           });

@@ -24,9 +24,12 @@ import {
   discoverAntigravityShortcuts,
   getDefaultLockFilePath,
   getDefaultPluginDir,
+  getStartupAutoStartStatus,
+  installStartupAutoStart,
   parseLnkBuffer,
   patchShortcutsWithDebugFlag,
-  REMOTE_DEBUG_FLAG
+  REMOTE_DEBUG_FLAG,
+  removeStartupAutoStart
 } from '../runtime/uninstall.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -55,6 +58,7 @@ export function parseInstallArgs(argv = process.argv.slice(2)) {
     mode: 'install',
     dryRun: false,
     patchShortcuts: true,
+    enableStartup: true,
     injectIfLive: true,
     startWatcher: false,
     port: undefined,
@@ -72,6 +76,8 @@ export function parseInstallArgs(argv = process.argv.slice(2)) {
       parsed.dryRun = true;
     } else if (arg === '--no-shortcuts') {
       parsed.patchShortcuts = false;
+    } else if (arg === '--no-startup') {
+      parsed.enableStartup = false;
     } else if (arg === '--no-inject') {
       parsed.injectIfLive = false;
     } else if (arg === '--start') {
@@ -200,6 +206,14 @@ export async function getInstallStatus(options = {}) {
     }
   }
 
+  const startupAutoStart = await getStartupAutoStartStatus({
+    platform: options.platform,
+    homeDir,
+    env: options.env,
+    startupDir: options.startupDir,
+    startupShortcutPath: options.startupShortcutPath
+  });
+
   const rawWatcherPid = Number(watcherLock?.pid);
   const watcherActive =
     Number.isInteger(rawWatcherPid) && rawWatcherPid > 0 && isPidAlive(rawWatcherPid);
@@ -215,6 +229,7 @@ export async function getInstallStatus(options = {}) {
     watcherPid: watcherActive ? rawWatcherPid : null,
     lockFilePath,
     shortcuts,
+    startupAutoStart,
     cdp
   };
 }
@@ -266,7 +281,9 @@ export async function installAtelier(options = {}) {
       version: ATELIER_VERSION,
       installedAt: new Date().toISOString(),
       sourceDir: rootDir,
-      debugFlag: REMOTE_DEBUG_FLAG
+      debugFlag: REMOTE_DEBUG_FLAG,
+      patchShortcuts: options.patchShortcuts !== false,
+      enableStartup: options.enableStartup !== false
     };
     await fs.writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
     deployedFiles.push(manifestPath);
@@ -326,6 +343,30 @@ export async function installAtelier(options = {}) {
     shortcutsReport = { ...res, skipped: false };
   }
 
+  // Configure transparent Windows Startup auto-start shortcut (%APPDATA%\...\Startup\Antigravity Atelier.lnk)
+  let startupAutoStart;
+  if (options.enableStartup !== false) {
+    startupAutoStart = await installStartupAutoStart({
+      pluginDir,
+      platform: options.platform,
+      homeDir,
+      env: options.env,
+      startupDir: options.startupDir,
+      startupShortcutPath: options.startupShortcutPath,
+      dryRun
+    });
+  } else {
+    const removed = await removeStartupAutoStart({
+      platform: options.platform,
+      homeDir,
+      env: options.env,
+      startupDir: options.startupDir,
+      startupShortcutPath: options.startupShortcutPath,
+      dryRun
+    });
+    startupAutoStart = { ...removed, installed: false, skipped: true };
+  }
+
   // If Antigravity is already running with CDP active, inject live right away (never kills Antigravity)
   let liveInjection = { attempted: false, ok: false, injectedCount: 0 };
   if (!dryRun && options.injectIfLive !== false) {
@@ -367,17 +408,25 @@ export async function installAtelier(options = {}) {
     configPath,
     configCreated: !configExisted && !dryRun,
     shortcuts: shortcutsReport,
+    startupAutoStart,
     liveInjection,
     watcherStart
   };
 }
 
 function printHumanStatus(status) {
+  const startupLine = status.startupAutoStart?.supported
+    ? status.startupAutoStart.enabled
+      ? `Enabled -> ${status.startupAutoStart.path}`
+      : 'Disabled'
+    : 'Not applicable on this platform';
+
   const lines = [
     `Antigravity Atelier v${status.version} — Status`,
     `  Plugin:       ${status.pluginInstalled ? 'Installed' : 'Not installed'} -> ${status.pluginDir}`,
     `  Config:       ${status.configExists ? 'Present' : 'Default'} -> ${status.configPath}`,
     `  Watch daemon: ${status.watcherActive ? `Running (PID ${status.watcherPid})` : 'Stopped'}`,
+    `  Auto-start:   ${startupLine}`,
     `  Loopback CDP: ${status.cdp.active ? `Connected on 127.0.0.1:${status.cdp.port} (${status.cdp.windowCount} window(s))` : 'Waiting for Antigravity with remote debugging enabled'}`
   ];
 
@@ -411,6 +460,16 @@ function printHumanInstall(report) {
     );
   }
 
+  if (report.startupAutoStart && report.startupAutoStart.supported) {
+    if (report.startupAutoStart.installed) {
+      lines.push(`  Auto-start:   enabled -> ${report.startupAutoStart.path}`);
+    } else if (report.startupAutoStart.wouldInstall) {
+      lines.push(`  Auto-start:   would enable -> ${report.startupAutoStart.path}`);
+    } else if (report.startupAutoStart.removed) {
+      lines.push('  Auto-start:   disabled (Startup shortcut removed)');
+    }
+  }
+
   if (report.watcherStart && report.watcherStart.attempted) {
     lines.push(
       `  Watcher:      ${report.watcherStart.alreadyRunning ? `already running (PID ${report.watcherStart.pid})` : `started in background (PID ${report.watcherStart.pid})`}`
@@ -439,7 +498,7 @@ async function runCli() {
       [
         'Antigravity Atelier — CLI Installer',
         'Usage:',
-        '  node src/cli/install.mjs [--install] [--start] [--dry-run] [--no-shortcuts] [--json]',
+        '  node src/cli/install.mjs [--install] [--start] [--dry-run] [--no-shortcuts] [--no-startup] [--json]',
         '  node src/cli/install.mjs --status [--json]',
         ''
       ].join('\n')
@@ -460,6 +519,7 @@ async function runCli() {
   const report = await installAtelier({
     dryRun: args.dryRun,
     patchShortcuts: args.patchShortcuts,
+    enableStartup: args.enableStartup,
     injectIfLive: args.injectIfLive,
     startWatcher: args.startWatcher,
     port: args.port

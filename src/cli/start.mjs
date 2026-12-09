@@ -21,6 +21,7 @@ import { startWatchDaemon } from '../runtime/injector.mjs';
 import {
   getDefaultLockFilePath,
   getDefaultWatchLogPath,
+  patchShortcutsWithDebugFlag,
   stopWatcherDaemon
 } from '../runtime/uninstall.mjs';
 
@@ -94,6 +95,21 @@ function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+async function healShortcutsIfOptedIn(rootDir, homeDir) {
+  try {
+    const raw = await fs.readFile(path.join(rootDir, 'atelier-install.json'), 'utf8');
+    const manifest = JSON.parse(raw);
+    if (manifest && manifest.patchShortcuts === true) {
+      await patchShortcutsWithDebugFlag({
+        homeDir,
+        backupDir: path.join(rootDir, 'backups')
+      });
+    }
+  } catch {
+    // Non-fatal: continue launching watcher even if manifest is absent or unreadable.
+  }
+}
+
 /**
  * Starts the Atelier watch daemon cleanly (idempotent if already active).
  * @param {{
@@ -118,6 +134,9 @@ export async function startAtelierWatcher(options = {}) {
 
   const existing = await readActiveLock(lockFilePath);
   if (existing.active) {
+    if (!dryRun) {
+      await healShortcutsIfOptedIn(rootDir, homeDir);
+    }
     return {
       ok: true,
       version: ATELIER_VERSION,
@@ -146,6 +165,8 @@ export async function startAtelierWatcher(options = {}) {
       watchLogPath
     };
   }
+
+  await healShortcutsIfOptedIn(rootDir, homeDir);
 
   if (mode === 'foreground') {
     const daemon = await startWatchDaemon({

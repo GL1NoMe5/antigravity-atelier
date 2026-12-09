@@ -25,6 +25,7 @@ import { connectToPageTarget, listPageTargets } from './cdp-client.mjs';
 import {
   getDefaultLockFilePath,
   getDefaultPluginDir,
+  patchShortcutsWithDebugFlag,
   stopWatcherDaemon,
   uninstallAtelier
 } from './uninstall.mjs';
@@ -194,6 +195,16 @@ function safeTokenEquals(a, b) {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
+async function shouldSelfHealShortcuts(rootDir) {
+  try {
+    const raw = await fs.readFile(path.join(rootDir, 'atelier-install.json'), 'utf8');
+    const manifest = JSON.parse(raw);
+    return manifest && manifest.patchShortcuts === true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Starts the persistent Atelier watcher daemon with PID lock file, top-level-frame-verified
  * __agAtelierControl binding, live config sync, and 1-click lossless uninstall handling.
@@ -215,9 +226,11 @@ export async function startWatchDaemon(options = {}) {
   const configPath = options.configPath || getDefaultConfigPath();
   const pluginDir = options.pluginDir || getDefaultPluginDir(options);
   const lockFilePath = options.lockFilePath || getDefaultLockFilePath(options);
-  const pollIntervalMs = Number.isFinite(options.pollIntervalMs)
+  const explicitPollMs = Number.isFinite(options.pollIntervalMs)
     ? Math.max(400, options.pollIntervalMs)
-    : 2000;
+    : null;
+  const idlePollMs = explicitPollMs ?? 1000;
+  const activePollMs = explicitPollMs ?? 2500;
   const log = typeof options.onLog === 'function' ? options.onLog : () => {};
 
   // Cleanly stop any prior watcher instance before acquiring the lock
@@ -341,7 +354,7 @@ export async function startWatchDaemon(options = {}) {
     log('1-click uninstall triggered from Antigravity UI; reverting to 100% stock...');
 
     if (pollTimer) {
-      clearInterval(pollTimer);
+      clearTimeout(pollTimer);
       pollTimer = null;
     }
 
@@ -508,12 +521,57 @@ export async function startWatchDaemon(options = {}) {
   }
 
   let pollInFlight = false;
+  let pollTimer = null;
+  let hadAttachedWindows = false;
+  let healedSinceDetach = false;
+
+  function pruneClosedTargets() {
+    for (const [targetId, entry] of managedTargets.entries()) {
+      if (!entry || !entry.session || entry.session._closed) {
+        managedTargets.delete(targetId);
+      }
+    }
+  }
+
+  async function maybeHealShortcutsAfterDetach() {
+    if (stopping || healedSinceDetach || managedTargets.size > 0 || !hadAttachedWindows) {
+      return;
+    }
+    healedSinceDetach = true;
+    if (!(await shouldSelfHealShortcuts(rootDir))) {
+      return;
+    }
+    try {
+      const res = await patchShortcutsWithDebugFlag({
+        homeDir: options.homeDir,
+        backupDir: path.join(rootDir, 'backups')
+      });
+      if (res.patchedCount > 0) {
+        log(`Restored debug flag on ${res.patchedCount} Antigravity shortcut(s) after app update.`);
+      }
+    } catch {
+      // Non-fatal: keep watching quietly.
+    }
+  }
+
+  function scheduleNextPoll() {
+    if (stopping) return;
+    const delayMs = managedTargets.size > 0 ? activePollMs : idlePollMs;
+    pollTimer = setTimeout(() => {
+      pollTimer = null;
+      pollTick()
+        .catch(() => {})
+        .finally(() => scheduleNextPoll());
+    }, delayMs);
+  }
 
   async function pollTick() {
     if (stopping || pollInFlight) return;
     pollInFlight = true;
 
     try {
+      pruneClosedTargets();
+
       // Check for external config edits on disk
       const diskConfig = await loadConfig(configPath);
       const diskJson = JSON.stringify(diskConfig);
@@ -532,13 +590,28 @@ export async function startWatchDaemon(options = {}) {
       });
 
       if (discovery.endpoint && discovery.targets.length > 0) {
+        const liveIds = new Set(discovery.targets.map((t) => t.id));
+        for (const [targetId, entry] of managedTargets.entries()) {
+          if (!liveIds.has(targetId)) {
+            managedTargets.delete(targetId);
+            await entry.session.close().catch(() => {});
+          }
+        }
         for (const target of discovery.targets) {
           if (!managedTargets.has(target.id)) {
             await attachTarget(target).catch(() => {});
           }
         }
+        if (managedTargets.size > 0) {
+          hadAttachedWindows = true;
+          healedSinceDetach = false;
+        }
+      } else {
+        await maybeHealShortcutsAfterDetach();
       }
     } catch {
+      pruneClosedTargets();
+      await maybeHealShortcutsAfterDetach();
       // Keep watching quietly while Antigravity is closed or restarting.
     } finally {
       pollInFlight = false;
@@ -546,7 +619,7 @@ export async function startWatchDaemon(options = {}) {
   }
 
   await pollTick();
-  let pollTimer = setInterval(pollTick, pollIntervalMs);
+  scheduleNextPoll();
 
   async function stop({ revertUi = false } = {}) {
     if (stopping) return;
@@ -556,7 +629,7 @@ export async function startWatchDaemon(options = {}) {
       configFlushTimer = null;
     }
     if (pollTimer) {
-      clearInterval(pollTimer);
+      clearTimeout(pollTimer);
       pollTimer = null;
     }
     await detachAllSessions({ revertUi });

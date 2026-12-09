@@ -636,6 +636,13 @@
             </li>
             <li class="status-row">
               <div class="status-left">
+                <span class="status-label">Sign-in auto-start</span>
+                <span class="status-detail" id="startup-detail">Windows Startup folder shortcut</span>
+              </div>
+              <span class="status-value" id="startup-state">...</span>
+            </li>
+            <li class="status-row">
+              <div class="status-left">
                 <span class="status-label">Antigravity window</span>
                 <span class="status-detail" id="cdp-detail">Waiting for local debug port</span>
               </div>
@@ -653,14 +660,21 @@
               <label class="option-label" for="opt-shortcuts">Enable debug port on shortcuts</label>
               <span class="option-hint">Adds --remote-debugging-port=0 with lossless backup</span>
             </div>
-            <input id="opt-shortcuts" class="toggle-input" type="checkbox" checked>
+            <input id="opt-shortcuts" class="toggle-input" type="checkbox" switch role="switch" checked>
           </div>
           <div class="option-row">
             <div class="option-copy">
               <label class="option-label" for="opt-autostart">Start background watcher</label>
               <span class="option-hint">Automatically attaches Atelier when Antigravity opens</span>
             </div>
-            <input id="opt-autostart" class="toggle-input" type="checkbox" checked>
+            <input id="opt-autostart" class="toggle-input" type="checkbox" switch role="switch" checked>
+          </div>
+          <div class="option-row">
+            <div class="option-copy">
+              <label class="option-label" for="opt-startup">Auto-start on Windows sign-in</label>
+              <span class="option-hint">Adds a transparent Startup folder shortcut so Atelier survives reboots</span>
+            </div>
+            <input id="opt-startup" class="toggle-input" type="checkbox" switch role="switch" checked>
           </div>
         </div>
       </section>
@@ -693,7 +707,7 @@
     <div class="dialog-inner">
       <h2 id="uninstall-title" class="dialog-title">Uninstall Antigravity Atelier?</h2>
       <p class="dialog-copy">
-        This will stop the background watcher, revert any open Antigravity windows back to stock UI without restarting, strip the debug flag from shortcuts, and remove all Atelier plugin and config files.
+        This will stop the background watcher, revert any open Antigravity windows back to stock UI without restarting, strip the debug flag from shortcuts, remove the Windows Startup entry, and delete all Atelier plugin and config files.
       </p>
       <div class="dialog-actions">
         <button type="button" id="btn-cancel-uninstall" class="btn btn-ghost" style="min-height: 34px;">Cancel</button>
@@ -718,10 +732,13 @@
         shortcutsState: document.getElementById('shortcuts-state'),
         watcherDetail: document.getElementById('watcher-detail'),
         watcherState: document.getElementById('watcher-state'),
+        startupDetail: document.getElementById('startup-detail'),
+        startupState: document.getElementById('startup-state'),
         cdpDetail: document.getElementById('cdp-detail'),
         cdpState: document.getElementById('cdp-state'),
         optShortcuts: document.getElementById('opt-shortcuts'),
         optAutostart: document.getElementById('opt-autostart'),
+        optStartup: document.getElementById('opt-startup'),
         btnInstall: document.getElementById('btn-install'),
         btnWatcher: document.getElementById('btn-watcher'),
         btnRefresh: document.getElementById('btn-refresh'),
@@ -821,6 +838,22 @@
           ? 'Watching local 127.0.0.1 targets'
           : 'Not running in background';
 
+        // Sign-in auto-start
+        const startup = st.startupAutoStart || { supported: false, enabled: false };
+        if (!startup.supported) {
+          els.startupState.textContent = 'Windows only';
+          els.startupState.dataset.tone = 'neutral';
+          els.startupDetail.textContent = 'Not applicable on this platform';
+        } else if (startup.enabled) {
+          els.startupState.textContent = 'Enabled';
+          els.startupState.dataset.tone = 'ok';
+          els.startupDetail.textContent = 'Startup/Antigravity Atelier.lnk';
+        } else {
+          els.startupState.textContent = 'Disabled';
+          els.startupState.dataset.tone = st.pluginInstalled ? 'warn' : 'neutral';
+          els.startupDetail.textContent = 'Optional — auto-starts watcher after reboot';
+        }
+
         // CDP
         const cdp = st.cdp || { active: false };
         if (cdp.active) {
@@ -858,7 +891,9 @@
         els.btnInstall.textContent = st.pluginInstalled ? 'Reinstall & Update' : 'Install & Start Atelier';
         els.btnWatcher.textContent = st.watcherActive ? 'Stop Watcher' : 'Start Watcher';
         els.btnUninstall.style.visibility =
-          st.pluginInstalled || st.watcherActive || patched > 0 || st.configExists ? 'visible' : 'hidden';
+          st.pluginInstalled || st.watcherActive || patched > 0 || startup.enabled || st.configExists
+            ? 'visible'
+            : 'hidden';
       }
 
       async function refreshStatus(silent = false) {
@@ -882,12 +917,20 @@
         try {
           const data = await api('POST', '/api/install', {
             patchShortcuts: Boolean(els.optShortcuts.checked),
-            startWatcher: Boolean(els.optAutostart.checked)
+            startWatcher: Boolean(els.optAutostart.checked),
+            enableStartup: Boolean(els.optStartup.checked)
           });
           const rep = data.report;
           appendLog(`Plugin deployed to ${rep.pluginDir}`);
           if (rep.shortcuts && !rep.shortcuts.skipped) {
             appendLog(`Shortcuts updated: ${rep.shortcuts.patchedCount} of ${rep.shortcuts.scanned}`);
+          }
+          if (rep.startupAutoStart && rep.startupAutoStart.supported) {
+            if (rep.startupAutoStart.installed) {
+              appendLog('Sign-in auto-start enabled (Startup/Antigravity Atelier.lnk).');
+            } else if (rep.startupAutoStart.removed) {
+              appendLog('Sign-in auto-start disabled (Startup shortcut removed).');
+            }
           }
           if (rep.watcherStart && rep.watcherStart.attempted) {
             appendLog(
@@ -952,6 +995,9 @@
           const data = await api('POST', '/api/uninstall');
           const rep = data.report;
           appendLog(`Shortcuts restored: ${rep.shortcuts.revertedCount} of ${rep.shortcuts.scanned}`);
+          if (rep.startupAutoStart && rep.startupAutoStart.removed) {
+            appendLog('Sign-in auto-start shortcut removed.');
+          }
           if (rep.liveWindows && rep.liveWindows.connected) {
             appendLog(`Reverted ${rep.liveWindows.revertedTargets} open window(s) live.`);
           }

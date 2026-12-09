@@ -22,6 +22,7 @@ import { connectToPageTarget, listPageTargets, normalizeLoopbackUrl } from './cd
 export { DESTROY_EXPRESSION };
 
 export const REMOTE_DEBUG_FLAG = '--remote-debugging-port=0';
+export const STARTUP_SHORTCUT_NAME = 'Antigravity Atelier.lnk';
 
 const LNK_HEADER_SIZE = 0x0000004c; // 76 bytes
 const LNK_CLSID = Buffer.from([
@@ -39,6 +40,12 @@ const LNK_FLAG_HAS_WORKING_DIR = 0x00000010;
 const LNK_FLAG_HAS_ARGUMENTS = 0x00000020;
 const LNK_FLAG_HAS_ICON_LOCATION = 0x00000040;
 const LNK_FLAG_IS_UNICODE = 0x00000080;
+const LNK_FLAG_FORCE_NO_LINK_TRACK = 0x00000100;
+const LNK_FLAG_HAS_EXP_STRING = 0x00000200;
+
+const LNK_SW_SHOWMINNOACTIVE = 0x00000007;
+const LNK_ENV_BLOCK_SIZE = 0x00000314; // 788 bytes
+const LNK_ENV_BLOCK_SIG = 0xa0000001;
 
 /**
  * Returns the default plugin install directory (~/.gemini/config/plugins/antigravity-atelier).
@@ -456,7 +463,322 @@ export function stripDebugFlagFromLnkBuffer(inputBuffer, flag = REMOTE_DEBUG_FLA
 }
 
 /**
+ * Returns the default Windows Startup folder shortcut path for Atelier auto-start.
+ * Returns null on non-Windows platforms unless startupShortcutPath or startupDir is provided.
+ * @param {{ platform?: string, homeDir?: string, env?: Record<string, string | undefined>, startupDir?: string, startupShortcutPath?: string }} [options]
+ * @returns {string | null}
+ */
+export function getDefaultStartupShortcutPath(options = {}) {
+  if (typeof options.startupShortcutPath === 'string' && options.startupShortcutPath.trim()) {
+    return path.resolve(options.startupShortcutPath.trim());
+  }
+  if (typeof options.startupDir === 'string' && options.startupDir.trim()) {
+    return path.join(path.resolve(options.startupDir.trim()), STARTUP_SHORTCUT_NAME);
+  }
+  const platform = options.platform || process.platform;
+  if (platform !== 'win32') {
+    return null;
+  }
+  const homeDir = options.homeDir || os.homedir();
+  const env = options.env || process.env;
+  const appData =
+    options.homeDir && !options.env?.APPDATA
+      ? path.join(homeDir, 'AppData', 'Roaming')
+      : env.APPDATA || path.join(homeDir, 'AppData', 'Roaming');
+
+  return path.join(
+    appData,
+    'Microsoft',
+    'Windows',
+    'Start Menu',
+    'Programs',
+    'Startup',
+    STARTUP_SHORTCUT_NAME
+  );
+}
+
+/**
+ * Builds a minimal [MS-SHLLINK] LinkInfo structure (VolumeID + LocalBasePath ANSI & Unicode).
+ * @param {string} targetPath
+ * @returns {Buffer}
+ */
+function buildLinkInfoBuffer(targetPath) {
+  const volumeId = Buffer.alloc(17, 0);
+  volumeId.writeUInt32LE(17, 0); // VolumeIDSize
+  volumeId.writeUInt32LE(3, 4); // DRIVE_FIXED
+  volumeId.writeUInt32LE(0, 8); // DriveSerialNumber
+  volumeId.writeUInt32LE(16, 12); // VolumeLabelOffset -> single null byte
+
+  const ansiPath = Buffer.concat([Buffer.from(targetPath, 'latin1'), Buffer.from([0])]);
+  const ansiSuffix = Buffer.from([0]);
+  const uniPath = Buffer.concat([Buffer.from(targetPath, 'utf16le'), Buffer.from([0, 0])]);
+  const uniSuffix = Buffer.from([0, 0]);
+
+  const headerSize = 0x24; // 36 bytes including Unicode offsets
+  const volumeIdOffset = headerSize;
+  const localBasePathOffset = volumeIdOffset + volumeId.length;
+  const commonPathSuffixOffset = localBasePathOffset + ansiPath.length;
+  const localBasePathOffsetUnicode = commonPathSuffixOffset + ansiSuffix.length;
+  const commonPathSuffixOffsetUnicode = localBasePathOffsetUnicode + uniPath.length;
+  const totalSize = commonPathSuffixOffsetUnicode + uniSuffix.length;
+
+  const header = Buffer.alloc(headerSize, 0);
+  header.writeUInt32LE(totalSize, 0);
+  header.writeUInt32LE(headerSize, 4);
+  header.writeUInt32LE(0x00000001, 8); // VolumeIDAndLocalBasePath
+  header.writeUInt32LE(volumeIdOffset, 12);
+  header.writeUInt32LE(localBasePathOffset, 16);
+  header.writeUInt32LE(0, 20);
+  header.writeUInt32LE(commonPathSuffixOffset, 24);
+  header.writeUInt32LE(localBasePathOffsetUnicode, 28);
+  header.writeUInt32LE(commonPathSuffixOffsetUnicode, 32);
+
+  return Buffer.concat([header, volumeId, ansiPath, ansiSuffix, uniPath, uniSuffix]);
+}
+
+/**
+ * Builds an [MS-SHLLINK] EnvironmentVariableDataBlock (0xA0000001) so Windows Shell
+ * resolves and executes the shortcut cleanly without needing a shell PIDL or WSH COM.
+ * @param {string} targetPath
+ * @returns {Buffer}
+ */
+function buildEnvVarDataBlock(targetPath) {
+  const block = Buffer.alloc(LNK_ENV_BLOCK_SIZE, 0);
+  block.writeUInt32LE(LNK_ENV_BLOCK_SIZE, 0);
+  block.writeUInt32LE(LNK_ENV_BLOCK_SIG, 4);
+  Buffer.from(targetPath, 'latin1').copy(block, 8, 0, 259);
+  Buffer.from(targetPath, 'utf16le').copy(block, 268, 0, 518);
+  return block;
+}
+
+/**
+ * Creates a valid executable Windows .lnk shortcut Buffer in pure Node.js (zero COM/shells).
+ * Defaults to SW_SHOWMINNOACTIVE (7) so the transient launcher never steals focus at sign-in.
+ * @param {{
+ *   targetPath: string,
+ *   arguments?: string,
+ *   workingDir?: string,
+ *   description?: string,
+ *   iconLocation?: string,
+ *   showCommand?: number
+ * }} options
+ * @returns {Buffer}
+ */
+export function createStartupLnkBuffer(options) {
+  const targetPath = String(options?.targetPath || '').trim();
+  if (!targetPath) {
+    throw new Error('createStartupLnkBuffer requires a non-empty targetPath');
+  }
+  const description = typeof options.description === 'string' ? options.description : '';
+  const workingDir = typeof options.workingDir === 'string' ? options.workingDir : '';
+  const args = typeof options.arguments === 'string' ? options.arguments : '';
+  const iconLocation = typeof options.iconLocation === 'string' ? options.iconLocation : '';
+  const showCommand = Number.isInteger(options.showCommand)
+    ? options.showCommand
+    : LNK_SW_SHOWMINNOACTIVE;
+
+  let flags =
+    LNK_FLAG_HAS_LINK_INFO |
+    LNK_FLAG_IS_UNICODE |
+    LNK_FLAG_FORCE_NO_LINK_TRACK |
+    LNK_FLAG_HAS_EXP_STRING;
+
+  const stringChunks = [];
+  if (description.length > 0) {
+    flags |= LNK_FLAG_HAS_NAME;
+    stringChunks.push(encodeCountedString(description, true));
+  }
+  if (workingDir.length > 0) {
+    flags |= LNK_FLAG_HAS_WORKING_DIR;
+    stringChunks.push(encodeCountedString(workingDir, true));
+  }
+  if (args.length > 0) {
+    flags |= LNK_FLAG_HAS_ARGUMENTS;
+    stringChunks.push(encodeCountedString(args, true));
+  }
+  if (iconLocation.length > 0) {
+    flags |= LNK_FLAG_HAS_ICON_LOCATION;
+    stringChunks.push(encodeCountedString(iconLocation, true));
+  }
+
+  const header = Buffer.alloc(LNK_HEADER_SIZE, 0);
+  header.writeUInt32LE(LNK_HEADER_SIZE, 0);
+  LNK_CLSID.copy(header, 4);
+  header.writeUInt32LE(flags >>> 0, 20);
+  header.writeUInt32LE(showCommand >>> 0, 60);
+
+  const linkInfo = buildLinkInfoBuffer(targetPath);
+  const envBlock = buildEnvVarDataBlock(targetPath);
+  const terminalBlock = Buffer.alloc(4, 0);
+
+  return Buffer.concat([header, linkInfo, ...stringChunks, envBlock, terminalBlock]);
+}
+
+/**
+ * Inspects whether Atelier's transparent Windows Startup shortcut is currently enabled.
+ * @param {{ platform?: string, homeDir?: string, env?: Record<string, string | undefined>, startupDir?: string, startupShortcutPath?: string }} [options]
+ */
+export async function getStartupAutoStartStatus(options = {}) {
+  const shortcutPath = getDefaultStartupShortcutPath(options);
+  if (!shortcutPath) {
+    return {
+      supported: false,
+      enabled: false,
+      path: null,
+      targetPath: null,
+      arguments: null
+    };
+  }
+
+  try {
+    const buf = await fs.readFile(shortcutPath);
+    const parsed = parseLnkBuffer(buf);
+    return {
+      supported: true,
+      enabled: Boolean(parsed.isValid),
+      path: shortcutPath,
+      targetPath: parsed.isValid ? parsed.localBasePath || null : null,
+      arguments: parsed.isValid ? parsed.arguments || null : null
+    };
+  } catch (err) {
+    if (err && err.code === 'ENOENT') {
+      return {
+        supported: true,
+        enabled: false,
+        path: shortcutPath,
+        targetPath: null,
+        arguments: null
+      };
+    }
+    return {
+      supported: true,
+      enabled: false,
+      path: shortcutPath,
+      targetPath: null,
+      arguments: null,
+      error: err instanceof Error ? err.message : String(err)
+    };
+  }
+}
+
+/**
+ * Installs a transparent Windows Startup folder shortcut (%APPDATA%\...\Startup\Antigravity Atelier.lnk)
+ * so the Atelier background watcher starts automatically at Windows sign-in and attaches whenever
+ * Antigravity opens. Visible in Task Manager -> Startup Apps and removed cleanly on uninstall.
+ * @param {{
+ *   pluginDir?: string,
+ *   startScriptPath?: string,
+ *   nodePath?: string,
+ *   platform?: string,
+ *   homeDir?: string,
+ *   env?: Record<string, string | undefined>,
+ *   startupDir?: string,
+ *   startupShortcutPath?: string,
+ *   dryRun?: boolean
+ * }} [options]
+ */
+export async function installStartupAutoStart(options = {}) {
+  const dryRun = Boolean(options.dryRun);
+  const shortcutPath = getDefaultStartupShortcutPath(options);
+  if (!shortcutPath) {
+    return {
+      supported: false,
+      installed: false,
+      wouldInstall: false,
+      dryRun,
+      path: null
+    };
+  }
+
+  const pluginDir = path.resolve(options.pluginDir || getDefaultPluginDir(options));
+  const startScriptPath = path.resolve(
+    options.startScriptPath || path.join(pluginDir, 'src', 'cli', 'start.mjs')
+  );
+  const nodePath = path.resolve(options.nodePath || process.execPath);
+  const args = `"${startScriptPath}"`;
+
+  const buf = createStartupLnkBuffer({
+    targetPath: nodePath,
+    arguments: args,
+    workingDir: pluginDir,
+    description: 'Antigravity Atelier background watcher',
+    iconLocation: nodePath,
+    showCommand: LNK_SW_SHOWMINNOACTIVE
+  });
+
+  if (!dryRun) {
+    await fs.mkdir(path.dirname(shortcutPath), { recursive: true });
+    await writeBufferAtomically(shortcutPath, buf);
+  }
+
+  return {
+    supported: true,
+    installed: !dryRun,
+    wouldInstall: dryRun,
+    dryRun,
+    path: shortcutPath,
+    targetPath: nodePath,
+    arguments: args
+  };
+}
+
+/**
+ * Cleanly removes Atelier's Windows Startup folder shortcut if present.
+ * @param {{
+ *   platform?: string,
+ *   homeDir?: string,
+ *   env?: Record<string, string | undefined>,
+ *   startupDir?: string,
+ *   startupShortcutPath?: string,
+ *   dryRun?: boolean
+ * }} [options]
+ */
+export async function removeStartupAutoStart(options = {}) {
+  const dryRun = Boolean(options.dryRun);
+  const shortcutPath = getDefaultStartupShortcutPath(options);
+  if (!shortcutPath) {
+    return {
+      supported: false,
+      removed: false,
+      wouldRemove: false,
+      dryRun,
+      path: null
+    };
+  }
+
+  const exists = fsSync.existsSync(shortcutPath);
+  if (!exists) {
+    return {
+      supported: true,
+      removed: false,
+      wouldRemove: false,
+      dryRun,
+      path: shortcutPath
+    };
+  }
+
+  if (!dryRun) {
+    try {
+      await fs.unlink(shortcutPath);
+    } catch (err) {
+      if (!err || err.code !== 'ENOENT') {
+        throw err;
+      }
+    }
+  }
+
+  return {
+    supported: true,
+    removed: !dryRun,
+    wouldRemove: dryRun,
+    dryRun,
+    path: shortcutPath
+  };
+}
+
+/**
  * Checks whether parsed .lnk metadata targets the Antigravity Desktop App executable.
+ * Explicitly excludes Atelier's own Startup / watcher shortcuts targeting node.exe.
  * @param {ReturnType<typeof parseLnkBuffer>} parsed
  * @param {string} [filePath]
  * @returns {boolean}
@@ -465,13 +787,24 @@ export function isAntigravityShortcutMeta(parsed, filePath = '') {
   if (!parsed || !parsed.isValid) {
     return false;
   }
+
+  const baseName = path.basename(filePath || '');
+  const targetPath = parsed.localBasePath || '';
+  if (
+    /atelier/i.test(baseName) ||
+    /(?:^|[\\/])node(?:\.exe)?$/i.test(targetPath) ||
+    /antigravity-atelier/i.test(parsed.arguments || '')
+  ) {
+    return false;
+  }
+
   const fields = [
-    path.basename(filePath || ''),
+    baseName,
     parsed.name || '',
     parsed.relativePath || '',
     parsed.workingDir || '',
     parsed.iconLocation || '',
-    parsed.localBasePath || ''
+    targetPath
   ];
 
   return fields.some((field) => /antigravity(?:\.exe)?/i.test(field));
@@ -1046,6 +1379,16 @@ export async function uninstallAtelier(options = {}) {
     dryRun
   });
 
+  // 3b. Remove transparent Windows Startup auto-start shortcut if present
+  const startupAutoStart = await removeStartupAutoStart({
+    platform: options.platform,
+    homeDir: options.homeDir,
+    env: options.env,
+    startupDir: options.startupDir,
+    startupShortcutPath: options.startupShortcutPath,
+    dryRun
+  });
+
   // 4. Remove ~/.gemini/config/antigravity-atelier.json
   let configFile;
   if (dryRun) {
@@ -1089,6 +1432,7 @@ export async function uninstallAtelier(options = {}) {
     watcher,
     liveWindows,
     shortcuts,
+    startupAutoStart,
     configFile,
     watchLog,
     pluginDir

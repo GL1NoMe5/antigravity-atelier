@@ -65,6 +65,12 @@ export function formatUninstallSummary(report) {
 
   const shortcutStatus = `cleaned ${report.shortcuts.revertedCount} of ${report.shortcuts.scanned} shortcut(s)`;
 
+  const startupStatus = report.startupAutoStart?.removed
+    ? `removed (${report.startupAutoStart.path})`
+    : report.startupAutoStart?.wouldRemove
+      ? `would remove (${report.startupAutoStart.path})`
+      : 'not present';
+
   const configStatus = report.configFile.removed
     ? `removed (${report.configFile.path})`
     : report.configFile.wouldRemove
@@ -82,8 +88,9 @@ export function formatUninstallSummary(report) {
     `  1. Watcher:     ${watcherStatus}`,
     `  2. Live UI:     ${liveStatus}`,
     `  3. Shortcuts:   ${shortcutStatus}`,
-    `  4. Config JSON: ${configStatus}`,
-    `  5. Plugin dir:  ${pluginStatus}`,
+    `  4. Auto-start:  ${startupStatus}`,
+    `  5. Config JSON: ${configStatus}`,
+    `  6. Plugin dir:  ${pluginStatus}`,
     ''
   ].join('\n');
 }

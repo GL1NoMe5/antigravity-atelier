@@ -98,7 +98,7 @@ cd antigravity-atelier
 
 **2.** Double-click **`Atelier Setup.cmd`** (or run `npm run setup`) to launch the local `127.0.0.1` Setup & Uninstall Wizard in your browser.
 
-**3.** Click **Install & Start Atelier** — shortcuts are patched losslessly with backup, the lightweight watcher runs in the background, and Atelier attaches automatically whenever Antigravity opens.
+**3.** Click **Install & Start Atelier** — shortcuts are patched losslessly with backup, a transparent Windows Startup entry keeps the lightweight watcher alive across reboots (visible in Task Manager → Startup Apps), and Atelier re-attaches automatically every time Antigravity opens.
 
 <details>
 <summary><b>CLI Commands & Interactive Visual Workbench</b></summary>
@@ -201,8 +201,9 @@ Everything stays local inside your user profile:
 <li>Plugin copy: <code>~/.gemini/config/plugins/antigravity-atelier</code></li>
 <li>User config: <code>~/.gemini/config/antigravity-atelier.json</code> (<code>0600</code> permissions)</li>
 <li>Watcher log: <code>~/.gemini/config/antigravity-atelier-watch.log</code></li>
+<li>Sign-in auto-start (optional, Windows): <code>%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\Antigravity Atelier.lnk</code></li>
 </ul>
-All three are cleanly removed when you uninstall.
+All of them are cleanly removed when you uninstall.
 </details>
 
 <details>
