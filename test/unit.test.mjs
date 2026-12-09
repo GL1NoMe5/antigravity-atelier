@@ -40,12 +40,18 @@ import { parseSetupArgs, startSetupServer } from '../src/cli/setup.mjs';
 import { ICON_NAMES } from '../src/ui/icons.mjs';
 import { SCENE_PALETTES, getSceneColors } from '../src/effects/ascii-canvas.mjs';
 import { isLightEffortScene } from '../src/effects/effort-slider.mjs';
+import {
+  SOUND_IDS,
+  NOOP_SOUND_ENGINE,
+  createSoundEngine,
+} from '../src/effects/sound-engine.mjs';
 import { parseInjectorArgs } from '../src/runtime/injector.mjs';
 import {
   ATELIER_VERSION,
   ATELIER_STYLE_ID,
   DESTROY_EXPRESSION,
   compactCss,
+  loadBundledSoundBank,
   buildInjectBundle,
 } from '../src/runtime/bundle-builder.mjs';
 import {
@@ -90,6 +96,8 @@ test('schema v4: DEFAULT_CONFIG is scene-driven (no palette or mode keys) and VA
   assert.equal(DEFAULT_CONFIG.effortSlider, true);
   assert.equal(DEFAULT_CONFIG.effortSpill, 0.85);
   assert.equal(DEFAULT_CONFIG.effortLevel, 'high');
+  assert.equal(DEFAULT_CONFIG.soundEffects, true);
+  assert.equal(DEFAULT_CONFIG.soundVolume, 0.65);
   assert.equal(DEFAULT_CONFIG.reducedMotion, false);
 
   assert.equal(SCENE_PALETTE_MAP.milkyway, 'milkyway');
@@ -135,6 +143,8 @@ test('schema v4: sanitizeConfig clamps numbers, strips legacy palette/mode clean
     effortSlider: 'yes',
     effortSpill: -0.4,
     effortLevel: 'ultra',
+    soundEffects: 'loud',
+    soundVolume: 1.9,
     reducedMotion: 1,
     unknownKey: 'injected',
     __proto__: { polluted: true },
@@ -148,8 +158,12 @@ test('schema v4: sanitizeConfig clamps numbers, strips legacy palette/mode clean
     effortSlider: true,
     effortSpill: 0,
     effortLevel: 'high',
+    soundEffects: true,
+    soundVolume: 1,
     reducedMotion: false,
   });
+  assert.equal(sanitizeConfig({ soundVolume: -0.5 }).soundVolume, 0);
+  assert.equal(sanitizeConfig({ soundEffects: false }).soundEffects, false);
   assert.equal(Object.hasOwn(sanitized, 'unknownKey'), false);
   assert.equal(Object.hasOwn(sanitized, 'palette'), false);
   assert.equal(Object.hasOwn(sanitized, 'mode'), false);
@@ -173,6 +187,8 @@ test('schema v4: mergeConfig applies valid partial patches and ignores deprecate
     effortSlider: false,
     effortSpill: 0.4,
     effortLevel: 'xhigh',
+    soundEffects: true,
+    soundVolume: 0.65,
     reducedMotion: true,
   });
 
@@ -184,6 +200,8 @@ test('schema v4: mergeConfig applies valid partial patches and ignores deprecate
     mode: 'chat', // deprecated key ignored
     palette: 'warm', // deprecated v1 key ignored
     effortLevel: 'low',
+    soundEffects: false,
+    soundVolume: 0.4,
     extraBogus: 123,
   });
 
@@ -195,6 +213,8 @@ test('schema v4: mergeConfig applies valid partial patches and ignores deprecate
     effortSlider: false,
     effortSpill: 0.4,
     effortLevel: 'low',
+    soundEffects: false,
+    soundVolume: 0.4,
     reducedMotion: true,
   });
   assert.equal(Object.hasOwn(merged, 'palette'), false);
@@ -616,6 +636,9 @@ test('cli connectors: install, remove, and injector argument parsers and isolate
     assert.ok(installRes.launcherPath.endsWith('Start Antigravity Atelier.cmd'));
     const cmdText = await fs.readFile(installRes.launcherPath, 'utf8');
     assert.ok(cmdText.includes('start.mjs'));
+    const installedCosmosClip = path.join(installRes.pluginDir, 'assets', 'sounds', 'cosmos-crystal-stream.webm');
+    const clipStat = await fs.stat(installedCosmosClip);
+    assert.ok(clipStat.size > 1000, 'Installer should deploy bundled CC0 assets/sounds');
 
     const summary = formatUninstallSummary({
       dryRun: true,
@@ -721,6 +744,12 @@ test('bundle-builder v4: produces valid JS syntax without Chat mode, eval, or ex
   assert.ok(bundle.includes('createSettingsPopover'), 'Bundle should include settings-popover.mjs');
   assert.ok(bundle.includes('createEffortSlider'), 'Bundle should include effort-slider.mjs');
   assert.ok(bundle.includes('createAsciiBackground'), 'Bundle should include ascii-canvas.mjs');
+  assert.ok(bundle.includes('createSoundEngine'), 'Bundle should include sound-engine.mjs');
+  assert.ok(bundle.includes('BUNDLED_SOUNDS'), 'Bundle should embed offline base64 sound bank');
+  assert.ok(bundle.includes('cosmos-crystal-stream'), 'Bundle should include crystalline cosmos stream clip');
+  assert.ok(bundle.includes('Sound effects'), 'Bundle should include Sound effects setting');
+  assert.ok(bundle.includes('Sound volume'), 'Bundle should include Sound volume setting');
+  assert.ok(bundle.includes('getSoundStats'), 'Bundle should expose getSoundStats on window.__agAtelier');
   assert.ok(bundle.includes('syncTriggerEffortTheme'), 'Bundle should include composer effort badge theming');
   assert.ok(bundle.includes('window.__agAtelier'), 'Bundle should mount window.__agAtelier');
   assert.ok(bundle.includes('applyConfig'), 'Bundle should expose applyConfig');
@@ -1058,6 +1087,18 @@ test('workbench server v2: enforces 127.0.0.1 bind, blocks path traversal, and v
     assert.equal(Object.hasOwn(postJson.config, 'palette'), false);
     assert.equal(Object.hasOwn(postJson.config, 'bogusKey'), false);
 
+    // GET /api/sound-bank returns all 11 bundled CC0 sound clips and rejects POST with 405
+    const sbRes = await fetch(`${url}/api/sound-bank`);
+    assert.equal(sbRes.status, 200);
+    const sbJson = await sbRes.json();
+    assert.equal(sbJson.ok, true);
+    for (const id of SOUND_IDS) {
+      assert.equal(typeof sbJson.bank[id], 'string', `Workbench sound-bank missing ${id}`);
+      assert.ok(sbJson.bank[id].length > 100, `Workbench sound-bank clip ${id} unexpectedly small`);
+    }
+    const sbPost = await fetch(`${url}/api/sound-bank`, { method: 'POST' });
+    assert.equal(sbPost.status, 405);
+
     // POST /api/demo-uninstall and /api/demo-restore toggle installed state in-memory
     const unRes = await fetch(`${url}/api/demo-uninstall`, { method: 'POST' });
     const unJson = await unRes.json();
@@ -1177,4 +1218,220 @@ test('styles integrity: every var(--at-*) token referenced in stylesheets is def
     }
   }
   assert.deepEqual(missing, []);
+});
+
+/* -------------------------------------------------------------------------- */
+/* 8. Offline CC0 Astral & Crystalline Sound Bank + Sound Engine              */
+/* -------------------------------------------------------------------------- */
+
+test('sound bank: loadBundledSoundBank loads all 11 valid WebM Opus clips offline', async () => {
+  const bank = loadBundledSoundBank(ROOT_DIR);
+  assert.equal(Object.keys(bank).length, SOUND_IDS.length);
+
+  for (const id of SOUND_IDS) {
+    assert.equal(typeof bank[id], 'string', `Missing base64 clip for ${id}`);
+    const raw = Buffer.from(bank[id], 'base64');
+    assert.ok(raw.length > 500, `Clip ${id} too small (${raw.length} bytes)`);
+    // EBML / WebM container magic header: 0x1A 0x45 0xDF 0xA3
+    assert.deepEqual([...raw.subarray(0, 4)], [0x1a, 0x45, 0xdf, 0xa3], `Clip ${id} is not valid WebM`);
+  }
+
+  const engineSrc = await fs.readFile(path.join(ROOT_DIR, 'src', 'effects', 'sound-engine.mjs'), 'utf8');
+  assert.equal(/['"]node:/.test(engineSrc), false, 'sound-engine.mjs must have zero node:* imports');
+  assert.equal(/\bfetch\s*\(/.test(engineSrc), false, 'sound-engine.mjs must have zero fetch() calls');
+  assert.equal(/https?:\/\//i.test(engineSrc), false, 'sound-engine.mjs must have zero external URLs');
+});
+
+test('sound engine: degrades safely without AudioContext and escalates effort cues + crystalline cosmos stream with mock AudioContext', async () => {
+  // 1. Safe Node / no-AudioContext degradation
+  assert.equal(NOOP_SOUND_ENGINE.getStats().ready, false);
+  assert.doesNotThrow(() => {
+    NOOP_SOUND_ENGINE.unlock();
+    NOOP_SOUND_ENGINE.playTap();
+    NOOP_SOUND_ENGINE.playEffortStep('xhigh', 'high');
+    NOOP_SOUND_ENGINE.setCosmosStream(true, 1);
+    NOOP_SOUND_ENGINE.destroy();
+  });
+
+  const bank = loadBundledSoundBank(ROOT_DIR);
+  const headlessEngine = createSoundEngine({ bankBase64: bank, enabled: true, volume: 0.7 });
+  assert.doesNotThrow(() => {
+    headlessEngine.unlock();
+    headlessEngine.playTap();
+    headlessEngine.playOpen();
+    headlessEngine.playClose();
+    headlessEngine.playToggle(true);
+    headlessEngine.playSceneSwitch('dragon');
+    headlessEngine.playMessageSend();
+    headlessEngine.playSliderTick(0.5);
+    headlessEngine.playEffortStep('low', 'medium');
+    headlessEngine.playEffortScrub(0.8);
+    headlessEngine.setCosmosStream(true, 0.9);
+    headlessEngine.setCosmosStream(false, 0);
+    headlessEngine.destroy();
+  });
+  assert.equal(headlessEngine.getStats().ready, false);
+
+  // 2. Mock Web Audio context verifying decode, escalating effort gains, and Cosmos stream lifecycle
+  const prevWindow = globalThis.window;
+  const startedShots = [];
+  const decodeTags = new Map();
+  let lfoStarted = 0;
+  let lfoStopped = 0;
+
+  function makeParam(initial = 0) {
+    return {
+      value: initial,
+      lastSet: initial,
+      setValueAtTime(v) { this.value = v; this.lastSet = v; },
+      linearRampToValueAtTime(v) { this.value = v; this.lastSet = v; },
+      exponentialRampToValueAtTime(v) { this.value = v; this.lastSet = v; },
+      setTargetAtTime(v) { this.value = v; this.lastSet = v; },
+      cancelScheduledValues() {},
+    };
+  }
+
+  class MockAudioContext {
+    constructor() {
+      this.state = 'running';
+      this.currentTime = 1.0;
+      this.destination = { kind: 'destination' };
+    }
+    resume() { return Promise.resolve(); }
+    close() { this.state = 'closed'; return Promise.resolve(); }
+    decodeAudioData(ab) {
+      const len = ab.byteLength;
+      const tag = decodeTags.get(len) || `len-${len}`;
+      return Promise.resolve({ duration: 3.84, tag, byteLength: len });
+    }
+    createGain() {
+      return {
+        kind: 'gain',
+        gain: makeParam(1),
+        connectedTo: [],
+        connect(target) { this.connectedTo.push(target); },
+        disconnect() {},
+      };
+    }
+    createDynamicsCompressor() {
+      return {
+        kind: 'compressor',
+        threshold: makeParam(-10),
+        knee: makeParam(16),
+        ratio: makeParam(4),
+        attack: makeParam(0.004),
+        release: makeParam(0.14),
+        connect() {},
+        disconnect() {},
+      };
+    }
+    createBiquadFilter() {
+      return {
+        kind: 'filter',
+        type: 'lowpass',
+        frequency: makeParam(8000),
+        Q: makeParam(0.5),
+        connect() {},
+        disconnect() {},
+      };
+    }
+    createOscillator() {
+      return {
+        kind: 'osc',
+        type: 'sine',
+        frequency: makeParam(0.24),
+        connect() {},
+        disconnect() {},
+        start() { lfoStarted += 1; },
+        stop() { lfoStopped += 1; },
+      };
+    }
+    createBufferSource() {
+      const node = {
+        kind: 'source',
+        buffer: null,
+        playbackRate: makeParam(1),
+        connectedTo: [],
+        onended: null,
+        connect(target) { this.connectedTo.push(target); },
+        disconnect() {},
+        start(when, offset, duration) {
+          const gainNode = this.connectedTo.find((n) => n && n.kind === 'gain');
+          startedShots.push({
+            tag: this.buffer && this.buffer.tag,
+            gain: gainNode ? gainNode.gain.lastSet : null,
+            rate: this.playbackRate.lastSet,
+            when,
+            offset,
+            duration,
+          });
+        },
+        stop() {},
+      };
+      return node;
+    }
+  }
+
+  for (const id of SOUND_IDS) {
+    decodeTags.set(Buffer.from(bank[id], 'base64').byteLength, id);
+  }
+
+  try {
+    globalThis.window = {
+      AudioContext: MockAudioContext,
+      setTimeout: globalThis.setTimeout.bind(globalThis),
+      clearTimeout: globalThis.clearTimeout.bind(globalThis),
+    };
+
+    const engine = createSoundEngine({
+      bankBase64: bank,
+      enabled: true,
+      volume: 0.75,
+      reducedMotion: false,
+    });
+
+    engine.unlock();
+    // Allow microtask decodeAudioData promises to settle
+    await new Promise((r) => setTimeout(r, 25));
+
+    const stats = engine.getStats();
+    assert.equal(stats.ready, true);
+    assert.equal(stats.decodedCount, SOUND_IDS.length);
+    assert.equal(stats.cosmosStreaming, false);
+
+    // Ascending Effort scale steps must escalate gain monotonically and use the 4 distinct clips
+    engine.playEffortStep('low', 'low');
+    engine.playEffortStep('medium', 'low');
+    engine.playEffortStep('high', 'medium');
+    engine.playEffortStep('xhigh', 'high');
+    engine.playEffortStep('medium', 'xhigh'); // descending softens gain
+
+    assert.equal(startedShots.length, 5);
+    assert.deepEqual(
+      startedShots.slice(0, 4).map((s) => s.tag),
+      ['effort-1-frost', 'effort-2-liquid', 'effort-3-vapor', 'effort-4-cosmos-hit']
+    );
+    assert.ok(startedShots[0].gain < startedShots[1].gain, 'Medium should be louder than Low');
+    assert.ok(startedShots[1].gain < startedShots[2].gain, 'High should be louder than Medium');
+    assert.ok(startedShots[2].gain < startedShots[3].gain, 'Cosmos should be loudest');
+    assert.ok(startedShots[4].gain < startedShots[1].gain, 'Descending step should soften relative to ascending');
+
+    // Crystalline Cosmos stream starts cleanly with filter LFO, and stops cleanly on destroy/off
+    engine.setCosmosStream(true, 1.0);
+    assert.equal(engine.getStats().cosmosStreaming, true);
+    assert.equal(lfoStarted, 1);
+    assert.equal(startedShots[startedShots.length - 1].tag, 'cosmos-crystal-stream');
+
+    // Disabling sound stops Cosmos stream cleanly
+    engine.setCosmosStream(false, 0);
+    engine.destroy();
+    assert.equal(engine.getStats().cosmosStreaming, false);
+    assert.equal(lfoStopped, 1);
+  } finally {
+    if (prevWindow === undefined) {
+      delete globalThis.window;
+    } else {
+      globalThis.window = prevWindow;
+    }
+  }
 });

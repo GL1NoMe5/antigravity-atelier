@@ -2281,6 +2281,7 @@ function renderThumbCanvas(canvas, sceneId, timeSec, staticCanvas) {
 export function createSettingsPopover({
   mountEl,
   config,
+  sound,
   onConfigChange,
   onUninstall
 } = {}) {
@@ -2446,6 +2447,9 @@ export function createSettingsPopover({
     card.appendChild(cardLabel);
     card.addEventListener('click', () => {
       lastActiveScene = cardSpec.id;
+      if (sound && typeof sound.playSceneSwitch === 'function') {
+        sound.playSceneSwitch(cardSpec.id);
+      }
       commitPatch({ asciiScene: cardSpec.id });
     });
 
@@ -2481,6 +2485,9 @@ export function createSettingsPopover({
   bgSwitch.appendChild(bgSwitchThumb);
   bgSwitch.addEventListener('click', () => {
     const nextScene = currentConfig.asciiScene === 'off' ? lastActiveScene : 'off';
+    if (sound && typeof sound.playToggle === 'function') {
+      sound.playToggle(nextScene !== 'off');
+    }
     commitPatch({ asciiScene: nextScene });
   });
   bgControl.appendChild(bgSwitch);
@@ -2506,6 +2513,9 @@ export function createSettingsPopover({
   opacityRange.addEventListener('input', () => {
     const pct = Number(opacityRange.value);
     syncRangeTrack(opacityRange, pct);
+    if (sound && typeof sound.playSliderTick === 'function') {
+      sound.playSliderTick(pct / 100);
+    }
     commitPatch({ asciiOpacity: Math.min(1, Math.max(0, pct / 100)) });
   });
   const opacityValue = document.createElement('span');
@@ -2535,7 +2545,11 @@ export function createSettingsPopover({
   msgBoxesSwitchThumb.setAttribute('aria-hidden', 'true');
   msgBoxesSwitch.appendChild(msgBoxesSwitchThumb);
   msgBoxesSwitch.addEventListener('click', () => {
-    commitPatch({ messageBoxes: !currentConfig.messageBoxes });
+    const nextEnabled = !currentConfig.messageBoxes;
+    if (sound && typeof sound.playToggle === 'function') {
+      sound.playToggle(nextEnabled);
+    }
+    commitPatch({ messageBoxes: nextEnabled });
   });
   msgBoxesControl.appendChild(msgBoxesSwitch);
   msgBoxesRow.appendChild(msgBoxesLabel);
@@ -2561,6 +2575,9 @@ export function createSettingsPopover({
   msgBoxOpacityRange.addEventListener('input', () => {
     const pct = Number(msgBoxOpacityRange.value);
     syncRangeTrack(msgBoxOpacityRange, pct);
+    if (sound && typeof sound.playSliderTick === 'function') {
+      sound.playSliderTick(pct / 100);
+    }
     commitPatch({ messageBoxOpacity: Math.min(1, Math.max(0, pct / 100)) });
   });
   const msgBoxOpacityValue = document.createElement('span');
@@ -2588,7 +2605,11 @@ export function createSettingsPopover({
   effortSwitchThumb.setAttribute('aria-hidden', 'true');
   effortSwitch.appendChild(effortSwitchThumb);
   effortSwitch.addEventListener('click', () => {
-    commitPatch({ effortSlider: !currentConfig.effortSlider });
+    const nextEnabled = !currentConfig.effortSlider;
+    if (sound && typeof sound.playToggle === 'function') {
+      sound.playToggle(nextEnabled);
+    }
+    commitPatch({ effortSlider: nextEnabled });
   });
   effortControl.appendChild(effortSwitch);
   effortRow.appendChild(effortLabel);
@@ -2613,6 +2634,9 @@ export function createSettingsPopover({
   spillRange.addEventListener('input', () => {
     const pct = Number(spillRange.value);
     syncRangeTrack(spillRange, pct);
+    if (sound && typeof sound.playSliderTick === 'function') {
+      sound.playSliderTick(pct / 100);
+    }
     commitPatch({ effortSpill: Math.min(1, Math.max(0, pct / 100)) });
   });
   const spillValue = document.createElement('span');
@@ -2622,12 +2646,76 @@ export function createSettingsPopover({
   spillRow.appendChild(spillLabel);
   spillRow.appendChild(spillControl);
 
+  // Row 7: Sound effects toggle
+  const soundRow = document.createElement('div');
+  soundRow.className = 'at-setting-row';
+  const soundLabel = document.createElement('span');
+  soundLabel.id = `${uid}-sound-effects-label`;
+  soundLabel.className = 'at-setting-label';
+  soundLabel.textContent = 'Sound effects';
+  const soundControl = document.createElement('div');
+  soundControl.className = 'at-setting-control';
+  const soundSwitch = document.createElement('button');
+  soundSwitch.type = 'button';
+  soundSwitch.className = 'at-switch';
+  soundSwitch.dataset.setting = 'soundEffects';
+  soundSwitch.setAttribute('role', 'switch');
+  soundSwitch.setAttribute('aria-labelledby', soundLabel.id);
+  const soundSwitchThumb = document.createElement('span');
+  soundSwitchThumb.className = 'at-switch-thumb';
+  soundSwitchThumb.setAttribute('aria-hidden', 'true');
+  soundSwitch.appendChild(soundSwitchThumb);
+  soundSwitch.addEventListener('click', () => {
+    const nextEnabled = !currentConfig.soundEffects;
+    commitPatch({ soundEffects: nextEnabled });
+    if (nextEnabled && sound && typeof sound.playToggle === 'function') {
+      sound.playToggle(true);
+    }
+  });
+  soundControl.appendChild(soundSwitch);
+  soundRow.appendChild(soundLabel);
+  soundRow.appendChild(soundControl);
+
+  // Row 8: Sound volume slider
+  const soundVolRow = document.createElement('div');
+  soundVolRow.className = 'at-setting-row';
+  const soundVolLabel = document.createElement('label');
+  soundVolLabel.className = 'at-setting-label';
+  soundVolLabel.htmlFor = `${uid}-sound-volume`;
+  soundVolLabel.textContent = 'Sound volume';
+  const soundVolControl = document.createElement('div');
+  soundVolControl.className = 'at-setting-control';
+  const soundVolRange = document.createElement('input');
+  soundVolRange.id = `${uid}-sound-volume`;
+  soundVolRange.type = 'range';
+  soundVolRange.className = 'at-range';
+  soundVolRange.dataset.setting = 'soundVolume';
+  soundVolRange.min = '0';
+  soundVolRange.max = '100';
+  soundVolRange.step = '1';
+  soundVolRange.addEventListener('input', () => {
+    const pct = Number(soundVolRange.value);
+    syncRangeTrack(soundVolRange, pct);
+    commitPatch({ soundVolume: Math.min(1, Math.max(0, pct / 100)) });
+    if (sound && typeof sound.playSliderTick === 'function') {
+      sound.playSliderTick(pct / 100);
+    }
+  });
+  const soundVolValue = document.createElement('span');
+  soundVolValue.className = 'at-setting-value';
+  soundVolControl.appendChild(soundVolRange);
+  soundVolControl.appendChild(soundVolValue);
+  soundVolRow.appendChild(soundVolLabel);
+  soundVolRow.appendChild(soundVolControl);
+
   settingList.appendChild(bgRow);
   settingList.appendChild(opacityRow);
   settingList.appendChild(msgBoxesRow);
   settingList.appendChild(msgBoxOpacityRow);
   settingList.appendChild(effortRow);
   settingList.appendChild(spillRow);
+  settingList.appendChild(soundRow);
+  settingList.appendChild(soundVolRow);
   popover.appendChild(settingList);
 
   // Footer: Quiet 1-Click Uninstall & Restore with 2-step inline confirm
@@ -2787,6 +2875,16 @@ export function createSettingsPopover({
     spillRow.classList.toggle('is-disabled', !sliderEnabled);
     spillValue.textContent = formatPercent(currentConfig.effortSpill);
 
+    const soundEnabled = Boolean(currentConfig.soundEffects);
+    soundSwitch.classList.toggle('is-on', soundEnabled);
+    soundSwitch.setAttribute('aria-checked', soundEnabled ? 'true' : 'false');
+
+    const soundVolPct = Math.round(currentConfig.soundVolume * 100);
+    syncRangeTrack(soundVolRange, soundVolPct);
+    soundVolRange.disabled = !soundEnabled;
+    soundVolRow.classList.toggle('is-disabled', !soundEnabled);
+    soundVolValue.textContent = formatPercent(currentConfig.soundVolume);
+
     syncThumbLoop();
   }
 
@@ -2800,6 +2898,7 @@ export function createSettingsPopover({
   }
 
   function syncOpenState(nextOpen) {
+    const prevOpen = isOpen;
     isOpen = Boolean(nextOpen);
     popover.classList.toggle('is-open', isOpen);
     popover.dataset.open = isOpen ? 'true' : 'false';
@@ -2807,6 +2906,13 @@ export function createSettingsPopover({
     trigger.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
     if (!isOpen) {
       resetConfirm();
+    }
+    if (prevOpen !== isOpen && sound) {
+      if (isOpen && typeof sound.playOpen === 'function') {
+        sound.playOpen();
+      } else if (!isOpen && typeof sound.playClose === 'function') {
+        sound.playClose();
+      }
     }
     syncThumbLoop();
   }
@@ -2865,12 +2971,18 @@ export function createSettingsPopover({
   }
 
   function handleRequestUninstall() {
+    if (sound && typeof sound.playTap === 'function') {
+      sound.playTap();
+    }
     dangerBtn.hidden = true;
     confirmBox.hidden = false;
     confirmCancelBtn.focus();
   }
 
   function handleCancelUninstall() {
+    if (sound && typeof sound.playClose === 'function') {
+      sound.playClose();
+    }
     resetConfirm();
     dangerBtn.focus();
   }

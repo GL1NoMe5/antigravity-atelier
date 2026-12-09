@@ -27,6 +27,8 @@ export const DEFAULT_CONFIG = Object.freeze({
   effortSlider: true,
   effortSpill: 0.85,
   effortLevel: 'high',
+  soundEffects: true,
+  soundVolume: 0.65,
   reducedMotion: false
 });
 
@@ -76,6 +78,8 @@ function sanitizeWithFallback(raw, fallback) {
     effortSlider: pickBoolean(source.effortSlider, fallback.effortSlider),
     effortSpill: pickUnitFloat(source.effortSpill, fallback.effortSpill),
     effortLevel: pickEnum(source.effortLevel, VALID_EFFORT_LEVELS, fallback.effortLevel),
+    soundEffects: pickBoolean(source.soundEffects, fallback.soundEffects),
+    soundVolume: pickUnitFloat(source.soundVolume, fallback.soundVolume),
     reducedMotion: pickBoolean(source.reducedMotion, fallback.reducedMotion)
   };
 }

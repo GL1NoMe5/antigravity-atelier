@@ -36,7 +36,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const DEFAULT_ROOT_DIR = path.resolve(__dirname, '..', '..');
 
-const DEPLOY_ENTRIES = Object.freeze(['package.json', 'src']);
+const DEPLOY_ENTRIES = Object.freeze(['package.json', 'src', 'assets']);
 
 function isPidAlive(pid) {
   if (!Number.isInteger(pid) || pid <= 0) return false;

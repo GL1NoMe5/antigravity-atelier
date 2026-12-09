@@ -186,6 +186,7 @@ export function createEffortSlider({
   spillIntensity = 0.85,
   spill: spillOpt,
   reducedMotion = false,
+  sound,
   onChange
 } = {}) {
   if (!mountEl || typeof document === 'undefined' || typeof window === 'undefined') {
@@ -528,6 +529,32 @@ export function createEffortSlider({
     }
   }
 
+  function syncCosmosStream() {
+    if (!sound || typeof sound.setCosmosStream !== 'function') return;
+    if (destroyed || document.hidden) {
+      sound.setCosmosStream(false);
+      return;
+    }
+    if (!visible && checkPanelVisible()) {
+      visible = true;
+    }
+    if (!visible) {
+      sound.setCosmosStream(false);
+      return;
+    }
+    const activeMeta = activeLevels[shown] || activeLevels[committed];
+    const isCosmos = Boolean(activeMeta && activeMeta.id === 'xhigh');
+    sound.setCosmosStream(isCosmos, spill);
+  }
+
+  function playEffortStepAudio(nextIdx, prevIdx) {
+    if (!sound || typeof sound.playEffortStep !== 'function') return;
+    const nextMeta = activeLevels[nextIdx];
+    const prevMeta = activeLevels[prevIdx];
+    if (!nextMeta) return;
+    sound.playEffortStep(nextMeta.id, prevMeta ? prevMeta.id : nextMeta.id);
+  }
+
   function commit(idx, fromUser) {
     const next = clamp(Math.round(idx), 0, activeLevels.length - 1);
     const prevShown = shown;
@@ -537,6 +564,9 @@ export function createEffortSlider({
       shown = next;
       renderDetent(next);
       triggerPhaseTransition(prevShown, next);
+      if (fromUser) {
+        playEffortStepAudio(next, prevShown);
+      }
     }
     if (next !== committed) {
       committed = next;
@@ -555,6 +585,7 @@ export function createEffortSlider({
       pos = next;
       vel = 0;
     }
+    syncCosmosStream();
     wake();
   }
 
@@ -592,6 +623,10 @@ export function createEffortSlider({
       snapPulse = Math.max(snapPulse, 0.55);
       renderDetent(near);
       triggerPhaseTransition(prevShown, near);
+      playEffortStepAudio(near, prevShown);
+      syncCosmosStream();
+    } else if (sound && typeof sound.playEffortScrub === 'function') {
+      sound.playEffortScrub(clamp(clampedP / maxIdx(), 0, 1));
     }
     slider.focus({ preventScroll: true });
     wake();
@@ -612,6 +647,10 @@ export function createEffortSlider({
       snapPulse = Math.max(snapPulse, 0.60);
       renderDetent(near);
       triggerPhaseTransition(prevShown, near);
+      playEffortStepAudio(near, prevShown);
+      syncCosmosStream();
+    } else if (sound && typeof sound.playEffortScrub === 'function') {
+      sound.playEffortScrub(clamp(p / maxIdx(), 0, 1));
     }
     wake();
   }
@@ -1963,6 +2002,7 @@ export function createEffortSlider({
       if (checkPanelVisible()) {
         visible = true;
         measure();
+        syncCosmosStream();
         wake(true);
       } else {
         scheduleHiddenPoll();
@@ -1976,9 +2016,11 @@ export function createEffortSlider({
     if (nextVis && !visible) {
       visible = true;
       measure();
+      syncCosmosStream();
       wake(true);
     } else if (!nextVis && visible) {
       visible = false;
+      syncCosmosStream();
       pauseLoop();
       scheduleHiddenPoll();
     }
@@ -2087,6 +2129,7 @@ export function createEffortSlider({
     if (typeof next === 'number' && Number.isFinite(next)) {
       spill = clamp(next, 0, 1);
     }
+    syncCosmosStream();
     wake(true);
   }
 
@@ -2117,6 +2160,7 @@ export function createEffortSlider({
   const onVis = () => {
     if (document.hidden) {
       visible = false;
+      syncCosmosStream();
       pauseLoop();
     } else {
       syncVisibility();
@@ -2146,6 +2190,7 @@ export function createEffortSlider({
   placeThumb();
   visible = checkPanelVisible();
   if (visible) {
+    syncCosmosStream();
     wake(true);
   } else {
     scheduleHiddenPoll();
@@ -2163,6 +2208,7 @@ export function createEffortSlider({
       snapPulse = Math.max(snapPulse, 0.70);
       renderDetent(idx);
       if (reduced()) { pos = idx; vel = 0; }
+      syncCosmosStream();
       wake();
     },
     setLevels(nextLevels, nextActiveLevel) {
@@ -2207,6 +2253,7 @@ export function createEffortSlider({
       renderDetent(nextIdx);
       measure();
       placeThumb();
+      syncCosmosStream();
       wake();
     },
     getLevel() {
@@ -2246,8 +2293,10 @@ export function createEffortSlider({
       visible = checkPanelVisible();
       placeThumb();
       if (visible) {
+        syncCosmosStream();
         wake(true);
       } else {
+        syncCosmosStream();
         pauseLoop();
         scheduleHiddenPoll();
       }
@@ -2255,6 +2304,9 @@ export function createEffortSlider({
     destroy() {
       if (destroyed) return;
       destroyed = true;
+      if (sound && typeof sound.setCosmosStream === 'function') {
+        try { sound.setCosmosStream(false); } catch {}
+      }
       pauseLoop();
       if (sleepTimer) {
         window.clearTimeout(sleepTimer);

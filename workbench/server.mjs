@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_CONFIG, mergeConfig, sanitizeConfig, isValidPatchKey } from '../src/config/schema.mjs';
+import { loadBundledSoundBank } from '../src/runtime/bundle-builder.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -249,6 +250,18 @@ export function createWorkbenchServer(initialConfig = DEFAULT_CONFIG) {
       }
 
       sendJson(res, 405, { ok: false, error: 'Method not allowed' });
+      return;
+    }
+
+    if (reqUrl.pathname === '/api/sound-bank') {
+      if (method !== 'GET') {
+        sendJson(res, 405, { ok: false, error: 'Method not allowed' });
+        return;
+      }
+      sendJson(res, 200, {
+        ok: true,
+        bank: loadBundledSoundBank(PROJECT_ROOT),
+      });
       return;
     }
 

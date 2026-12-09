@@ -29,10 +29,44 @@ const MODULE_SPECS = Object.freeze([
   { id: 'schema', relPath: 'src/config/schema.mjs' },
   { id: 'selectors', relPath: 'src/compat/selectors.mjs' },
   { id: 'icons', relPath: 'src/ui/icons.mjs' },
+  { id: 'soundEngine', relPath: 'src/effects/sound-engine.mjs' },
   { id: 'asciiCanvas', relPath: 'src/effects/ascii-canvas.mjs' },
   { id: 'effortSlider', relPath: 'src/effects/effort-slider.mjs' },
   { id: 'settingsPopover', relPath: 'src/ui/settings-popover.mjs' }
 ]);
+
+const SOUND_BANK_IDS = Object.freeze([
+  'astral-tap',
+  'astral-open',
+  'astral-close',
+  'astral-toggle-on',
+  'astral-toggle-off',
+  'astral-portal',
+  'effort-1-frost',
+  'effort-2-liquid',
+  'effort-3-vapor',
+  'effort-4-cosmos-hit',
+  'cosmos-crystal-stream'
+]);
+
+/**
+ * Loads the offline CC0 sound bank WebM/Opus assets as base64 strings so the
+ * injected runtime decodes real studio audio with zero network calls.
+ * @param {string} rootDir
+ * @returns {Record<string, string>}
+ */
+export function loadBundledSoundBank(rootDir = DEFAULT_ROOT_DIR) {
+  const bankDir = path.join(rootDir, 'assets', 'sounds');
+  const map = Object.create(null);
+  if (!fs.existsSync(bankDir)) return map;
+  for (const id of SOUND_BANK_IDS) {
+    const filePath = path.join(bankDir, `${id}.webm`);
+    if (fs.existsSync(filePath)) {
+      map[id] = fs.readFileSync(filePath).toString('base64');
+    }
+  }
+  return map;
+}
 
 /**
  * Self-contained live DOM revert expression.
@@ -415,6 +449,7 @@ export function buildInjectBundle(options = {}) {
   }).join('\n\n');
 
   const serializedCss = JSON.stringify(combinedCss);
+  const serializedSounds = JSON.stringify(loadBundledSoundBank(rootDir));
   const serializedConfig = JSON.stringify(initialConfig);
   const serializedVersion = JSON.stringify(ATELIER_VERSION);
   const serializedStyleId = JSON.stringify(ATELIER_STYLE_ID);
@@ -446,6 +481,7 @@ ${compiledModules}
     activateNativeEffortOption
   } = __mod_selectors;
   const { createLogoMark } = __mod_icons;
+  const { createSoundEngine } = __mod_soundEngine;
   const { createAsciiBackground } = __mod_asciiCanvas;
   const { createEffortSlider } = __mod_effortSlider;
   const { createSettingsPopover } = __mod_settingsPopover;
@@ -454,9 +490,17 @@ ${compiledModules}
   const STYLE_ID = ${serializedStyleId};
   const BINDING_NAME = ${serializedBinding};
   const BUNDLED_CSS = ${serializedCss};
+  const BUNDLED_SOUNDS = ${serializedSounds};
 
   let currentConfig = sanitizeConfig(${serializedConfig});
   let destroyed = false;
+
+  let soundController = createSoundEngine({
+    bankBase64: BUNDLED_SOUNDS,
+    enabled: currentConfig.soundEffects,
+    volume: currentConfig.soundVolume,
+    reducedMotion: currentConfig.reducedMotion
+  });
 
   let asciiController = null;
   let asciiLayerEl = null;
@@ -577,6 +621,12 @@ ${compiledModules}
     const hostShell = (pass ? pass.host('shell') : queryHost(document, 'shell')) || document.body;
     if (!hostShell) return;
 
+    if (soundController) {
+      soundController.setEnabled(currentConfig.soundEffects);
+      soundController.setVolume(currentConfig.soundVolume);
+      soundController.setReducedMotion(currentConfig.reducedMotion);
+    }
+
     if (asciiController) {
       try { asciiController.destroy(); } catch {}
       asciiController = null;
@@ -688,6 +738,7 @@ ${compiledModules}
       settingsPopoverController = createSettingsPopover({
         mountEl: rightMount,
         config: currentConfig,
+        sound: soundController,
         onConfigChange(_nextCfg, patch) {
           updateLocalConfig(patch, true);
         },
@@ -805,11 +856,18 @@ ${compiledModules}
     };
   }
 
-  function teardownEffortSlider() {
+  function teardownEffortSlider(playCloseCue = false) {
+    const hadSlider = Boolean(effortSliderController);
     clearSubmenuGuards();
     if (effortSliderController) {
       try { effortSliderController.destroy(); } catch {}
       effortSliderController = null;
+    }
+    if (soundController) {
+      soundController.setCosmosStream(false);
+      if (playCloseCue && hadSlider) {
+        soundController.playClose();
+      }
     }
     if (effortMountEl) {
       effortMountEl.remove();
@@ -822,7 +880,7 @@ ${compiledModules}
   function reconcileModelSelectorPanel() {
     if (!currentConfig.effortSlider) {
       if (effortSliderController) {
-        teardownEffortSlider();
+        teardownEffortSlider(false);
       }
       return;
     }
@@ -830,7 +888,7 @@ ${compiledModules}
     const found = findNativeEffortPanel(document);
     if (!found || !found.panelEl || !found.panelEl.isConnected) {
       if (effortSliderController) {
-        teardownEffortSlider();
+        teardownEffortSlider(true);
       }
       return;
     }
@@ -902,6 +960,7 @@ ${compiledModules}
       scene: currentConfig.asciiScene,
       spillIntensity: currentConfig.effortSpill,
       reducedMotion: currentConfig.reducedMotion,
+      sound: soundController,
       onChange(nextLevel) {
         if (isSubmenu) {
           // Keep Base-UI submenu open while dragging/clicking; commit natively on dismiss
@@ -1112,6 +1171,18 @@ ${compiledModules}
 
     applyRootAttributes();
 
+    if (soundController) {
+      soundController.setEnabled(currentConfig.soundEffects);
+      soundController.setVolume(currentConfig.soundVolume);
+      soundController.setReducedMotion(currentConfig.reducedMotion);
+    }
+
+    if (soundController) {
+      soundController.setEnabled(currentConfig.soundEffects);
+      soundController.setVolume(currentConfig.soundVolume);
+      soundController.setReducedMotion(currentConfig.reducedMotion);
+    }
+
     if (asciiController) {
       asciiController.setScene(currentConfig.asciiScene);
       asciiController.setOpacity(currentConfig.asciiOpacity);
@@ -1171,8 +1242,16 @@ ${compiledModules}
     }
 
     document.removeEventListener('DOMContentLoaded', reconcileDom);
+    document.removeEventListener('pointerdown', handleAudioGestureUnlock, true);
+    document.removeEventListener('keydown', handleAudioKeydown, true);
+    document.removeEventListener('click', handleGlobalAstralClick, true);
 
-    teardownEffortSlider();
+    teardownEffortSlider(false);
+
+    if (soundController) {
+      try { soundController.destroy(); } catch {}
+      soundController = null;
+    }
 
     if (settingsPopoverController) {
       try { settingsPopoverController.destroy(); } catch {}
@@ -1241,10 +1320,78 @@ ${compiledModules}
     getConfig() {
       return { ...currentConfig };
     },
+    getSoundStats() {
+      return soundController ? soundController.getStats() : null;
+    },
     destroy: destroyAtelier
   });
 
   window.__agAtelier = publicApi;
+
+  // Global passive astral & magical UI sound hooks (unlocked on first gesture, torn down cleanly on destroy)
+  function handleAudioGestureUnlock() {
+    if (destroyed || !soundController) return;
+    soundController.unlock();
+  }
+
+  function isComposerInputEl(el) {
+    if (!el || el.nodeType !== 1) return false;
+    if (el.tagName === 'TEXTAREA') return true;
+    if (el.isContentEditable) return true;
+    if (typeof el.closest === 'function' && el.closest('[contenteditable="true"], [data-testid="composer-input"]')) {
+      return true;
+    }
+    return false;
+  }
+
+  function handleAudioKeydown(ev) {
+    if (destroyed || !soundController) return;
+    soundController.unlock();
+    if (ev.key === 'Enter' && !ev.shiftKey && !ev.ctrlKey && !ev.altKey && !ev.metaKey && !ev.isComposing) {
+      const target = ev.target;
+      if (isComposerInputEl(target)) {
+        const text = (target.value !== undefined ? target.value : target.textContent || '').trim();
+        if (text.length > 0) {
+          soundController.playMessageSend();
+        }
+      }
+    }
+  }
+
+  function handleGlobalAstralClick(ev) {
+    if (destroyed || !soundController) return;
+    const target = ev.target;
+    if (!target || target.nodeType !== 1 || typeof target.closest !== 'function') return;
+    // Atelier's own popover & effort slider emit bespoke musical cues directly
+    if (target.closest('.at-settings-root, .at-popover, .at-effort-section')) return;
+
+    const sendBtn = target.closest(
+      '[data-testid="send-button"], [data-testid="composer-send-button"], .at-send-btn, button[aria-label*="Send" i], button[title*="Send" i]'
+    );
+    if (sendBtn && !sendBtn.disabled) {
+      soundController.playMessageSend();
+      return;
+    }
+
+    const menuTrigger = target.closest(
+      '[data-testid="model-selector-trigger"], [data-testid="model-picker-trigger"], [aria-haspopup="menu"], [aria-haspopup="listbox"]'
+    );
+    if (menuTrigger) {
+      soundController.playOpen();
+      return;
+    }
+
+    const interactive = target.closest(
+      'button, [role="button"], [role="menuitem"], [role="option"], [role="tab"], [data-testid="conversation-row-sidebar"], a[href]'
+    );
+    if (interactive && !interactive.disabled && interactive.getAttribute('aria-disabled') !== 'true') {
+      soundController.playTap();
+    }
+  }
+
+  document.addEventListener('pointerdown', handleAudioGestureUnlock, true);
+  document.addEventListener('keydown', handleAudioKeydown, true);
+  document.addEventListener('click', handleGlobalAstralClick, true);
 
   ensureStylesheet();
   applyRootAttributes();

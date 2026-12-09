@@ -733,6 +733,7 @@
     import { inspectNativeEffortOptions, activateNativeEffortOption } from '../src/compat/selectors.mjs';
     import { createAsciiBackground } from '../src/effects/ascii-canvas.mjs';
     import { createEffortSlider } from '../src/effects/effort-slider.mjs';
+    import { createSoundEngine } from '../src/effects/sound-engine.mjs';
     import { createIcon, createLogoMark } from '../src/ui/icons.mjs';
     import { createSettingsPopover } from '../src/ui/settings-popover.mjs';
 
@@ -934,6 +935,8 @@
     };
 
     let asciiEngine = null;
+    let soundEngine = null;
+    let soundBankCache = Object.create(null);
     let effortSlider = null;
     let settingsPopover = null;
     let persistQueue = Promise.resolve();
@@ -1392,6 +1395,13 @@
       modelPanelEl.setAttribute('aria-hidden', state.menuOpen ? 'false' : 'true');
       modelTriggerEl.setAttribute('aria-expanded', state.menuOpen ? 'true' : 'false');
 
+      if (state.menuOpen && soundEngine) {
+        soundEngine.playOpen();
+      } else if (!state.menuOpen && soundEngine) {
+        soundEngine.setCosmosStream(false);
+        soundEngine.playClose();
+      }
+
       if (state.menuOpen && effortSlider) {
         requestAnimationFrame(() => {
           effortSlider?.triggerResize();
@@ -1425,6 +1435,12 @@
       applyRootAttributes(nextConfig);
       syncEffortLabels(nextConfig.effortLevel);
       renderActiveConversation();
+
+      if (soundEngine) {
+        soundEngine.setEnabled(nextConfig.soundEffects);
+        soundEngine.setVolume(nextConfig.soundVolume);
+        soundEngine.setReducedMotion(nextConfig.reducedMotion);
+      }
 
       if (asciiEngine) {
         asciiEngine.setScene(nextConfig.asciiScene);
@@ -1478,6 +1494,7 @@
         scene: state.config.asciiScene,
         spillIntensity: state.config.effortSpill,
         reducedMotion: state.config.reducedMotion,
+        sound: soundEngine,
         onChange: (level) => {
           // Activate the REAL underlying native effort button (never decorative!)
           activateNativeEffortOption(level, modelPanelEl);
@@ -1493,6 +1510,13 @@
       syncModelSelection(state.selectedModel);
       syncEffortLabels(state.config.effortLevel);
 
+      soundEngine = createSoundEngine({
+        bankBase64: soundBankCache,
+        enabled: state.config.soundEffects,
+        volume: state.config.soundVolume,
+        reducedMotion: state.config.reducedMotion
+      });
+
       asciiEngine = createAsciiBackground({
         container: asciiLayerEl,
         scene: state.config.asciiScene,
@@ -1503,6 +1527,7 @@
       settingsPopover = createSettingsPopover({
         mountEl: settingsMountEl,
         config: state.config,
+        sound: soundEngine,
         onConfigChange: (_nextConfig, patch) => {
           applyPatch(patch);
         },
@@ -1522,6 +1547,10 @@
       if (effortSlider) {
         effortSlider.destroy();
         effortSlider = null;
+      }
+      if (soundEngine) {
+        soundEngine.destroy();
+        soundEngine = null;
       }
       if (asciiEngine) {
         asciiEngine.destroy();
@@ -1608,6 +1637,7 @@
     });
 
     sendBtnEl.addEventListener('click', () => {
+      if (composerInputEl.value.trim() && soundEngine) soundEngine.playMessageSend();
       appendWorkbenchMessage(composerInputEl.value);
       composerInputEl.value = '';
     });
@@ -1615,10 +1645,15 @@
     composerInputEl.addEventListener('keydown', (event) => {
       if (event.key === 'Enter' && !event.shiftKey) {
         event.preventDefault();
+        if (composerInputEl.value.trim() && soundEngine) soundEngine.playMessageSend();
         appendWorkbenchMessage(composerInputEl.value);
         composerInputEl.value = '';
       }
     });
+
+    document.addEventListener('pointerdown', () => {
+      if (soundEngine) soundEngine.unlock();
+    }, true);
 
     document.addEventListener('pointerdown', (event) => {
       if (!state.menuOpen) return;
@@ -1653,6 +1688,18 @@
           }
           if (payload && typeof payload.installed === 'boolean') {
             serverInstalled = payload.installed;
+          }
+        }
+      } catch {
+        // Offline fallback
+      }
+
+      try {
+        const bankRes = await fetch('/api/sound-bank');
+        if (bankRes.ok) {
+          const bankPayload = await bankRes.json();
+          if (bankPayload && bankPayload.bank && typeof bankPayload.bank === 'object') {
+            soundBankCache = bankPayload.bank;
           }
         }
       } catch {
