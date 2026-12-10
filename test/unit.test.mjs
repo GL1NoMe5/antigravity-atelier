@@ -1647,3 +1647,41 @@ test('macOS support: Setup GUI server & compiled bundle handle darwin platform c
     await fs.rm(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('message boxes: table-aware expansion CSS survives compactCss and bundle compilation intact', async () => {
+  const enhancerCss = await fs.readFile(path.join(ROOT_DIR, 'src/styles/enhancer.css'), 'utf8');
+  const compacted = compactCss(enhancerCss);
+
+  assert.ok(
+    compacted.includes('.md-table-bleed [data-testid="agent-response"]:has(>:not(.sr-only):not(:empty)):has(.md-table-host[data-width-mode="column"],.md-table-host[data-width-mode="full"])'),
+    'Compacted CSS must preserve :has() selector targeting only responses with bleeding tables'
+  );
+  assert.ok(
+    compacted.includes('inline-size:fit-content !important'),
+    'Compacted CSS must preserve intrinsic fit-content sizing on table-bearing boxes'
+  );
+  assert.ok(
+    compacted.includes('calc(100cqw - 2 * (var(--md-table-bleed-inset,0px) + var(--md-table-bleed-skew,0px)) - var(--md-table-end-reserve,0px))'),
+    'Compacted CSS must preserve valid calc() operator whitespace for container-query clamping'
+  );
+  assert.ok(
+    compacted.includes('translateX(max(-50cqw,min(-50%,calc(50cqw - var(--md-table-end-reserve,0px) - 100%))))'),
+    'Compacted CSS must preserve LTR centering and end-reserve clamp formula'
+  );
+  assert.ok(
+    compacted.includes(' :is(div,section,article,ul,ol,li,blockquote,details):has(.md-table-host)>:not(.md-table-host)'),
+    'Compacted CSS must preserve descendant combinator before :is() for sibling inline-size containment'
+  );
+  assert.ok(
+    compacted.includes('contain:inline-size'),
+    'Compacted CSS must include contain:inline-size for non-table siblings'
+  );
+  assert.ok(
+    compacted.includes('overscroll-behavior-x:contain'),
+    'Compacted CSS must include overscroll-behavior-x:contain on scrollable tables'
+  );
+
+  const bundle = buildInjectBundle({ rootDir: ROOT_DIR, config: { messageBoxes: true } });
+  assert.ok(bundle.includes('md-table-bleed'), 'Compiled inject bundle must include table-aware message box CSS');
+  assert.ok(bundle.includes('contain:inline-size'), 'Compiled inject bundle must include inline-size containment rule');
+});

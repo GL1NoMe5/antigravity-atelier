@@ -496,6 +496,65 @@ html[data-ag-atelier="1"][data-ag-scene="dragon"] {
   box-shadow: var(--at-msg-box-shadow) !important;
 }
 
+/* When an assistant response contains a wide markdown table inside Antigravity's
+   .md-table-bleed container, expand the frosted message box itself to hug the table
+   rather than letting the table bleed past the box edges. Non-table responses remain
+   at standard conversation column width. */
+[data-ag-atelier="1"][data-ag-message-boxes="1"] .md-table-bleed [data-testid="agent-response"]:has(> :not(.sr-only):not(:empty)):has(.md-table-host[data-width-mode="column"], .md-table-host[data-width-mode="full"]) {
+  --md-table-end-reserve: var(--md-table-bleed-end-reserve, 0px);
+  inline-size: fit-content !important;
+  min-inline-size: 100% !important;
+  max-inline-size: calc(100cqw - 2 * (var(--md-table-bleed-inset, 0px) + var(--md-table-bleed-skew, 0px)) - var(--md-table-end-reserve, 0px)) !important;
+  margin-inline-start: 50% !important;
+  transform: translateX(max(-50cqw, min(-50%, calc(50cqw - var(--md-table-end-reserve, 0px) - 100%)))) !important;
+  transition: --md-table-end-reserve var(--md-table-bleed-end-reserve-transition, 0s);
+}
+
+[data-ag-atelier="1"][data-ag-message-boxes="1"] .md-table-bleed [data-testid="agent-response"]:has(> :not(.sr-only):not(:empty)):has(.md-table-host[data-width-mode="column"], .md-table-host[data-width-mode="full"]):dir(rtl) {
+  transform: translateX(min(50cqw, max(50%, calc(-50cqw + var(--md-table-end-reserve, 0px) + 100%)))) !important;
+}
+
+[data-ag-atelier="1"][data-ag-message-boxes="1"] .md-table-bleed [data-testid="agent-response"]:has(> :not(.sr-only):not(:empty)):has(.md-table-host[data-width-mode="full"]) {
+  inline-size: calc(100cqw - 2 * (var(--md-table-bleed-inset, 0px) + var(--md-table-bleed-skew, 0px)) - var(--md-table-end-reserve, 0px)) !important;
+}
+
+/* Isolate inline intrinsic sizing of non-table siblings along the response spine so prose,
+   headings, code blocks, and turn cards never widen a table-bearing box beyond the table's
+   own width while still stretching cleanly to 100% of the expanded box. */
+[data-ag-atelier="1"][data-ag-message-boxes="1"] .md-table-bleed [data-testid="agent-response"]:has(.md-table-host[data-width-mode="column"]) > :not(.sr-only):not(:has(.md-table-host)):not(img, video, svg, canvas, button),
+[data-ag-atelier="1"][data-ag-message-boxes="1"] .md-table-bleed [data-testid="agent-response"]:has(.md-table-host[data-width-mode="column"]) :is(div, section, article, ul, ol, li, blockquote, details):has(.md-table-host) > :not(.md-table-host):not(:has(.md-table-host)):not(.sr-only):not(summary, img, video, svg, canvas, button) {
+  contain: inline-size;
+}
+
+/* Keep the table host neatly centered inside the expanded message box without double-offsetting */
+[data-ag-atelier="1"][data-ag-message-boxes="1"] .md-table-bleed [data-testid="agent-response"] .md-table-host[data-width-mode="column"] {
+  inline-size: fit-content !important;
+  min-inline-size: 100% !important;
+  max-inline-size: 100% !important;
+  margin-inline: 0 !important;
+  transform: none !important;
+}
+
+[data-ag-atelier="1"][data-ag-message-boxes="1"] .md-table-bleed [data-testid="agent-response"] .md-table-host[data-width-mode="full"] {
+  inline-size: 100% !important;
+  min-inline-size: 100% !important;
+  max-inline-size: 100% !important;
+  margin-inline: 0 !important;
+  transform: none !important;
+}
+
+[data-ag-atelier="1"][data-ag-message-boxes="1"] .md-table-bleed [data-testid="agent-response"] :is(.bleed-contain, blockquote, .markdown-alert, li, td, th) .md-table-host[data-width-mode] {
+  inline-size: auto !important;
+  min-inline-size: 0 !important;
+  max-inline-size: 100% !important;
+  margin-inline: 0 !important;
+  transform: none !important;
+}
+
+[data-ag-atelier="1"][data-ag-message-boxes="1"] .md-table-bleed [data-testid="agent-response"] .md-table-scroll {
+  overscroll-behavior-x: contain;
+}
+
 [data-ag-atelier="1"][data-ag-message-boxes="1"] [data-testid="user-message-bubble"] {
   background: var(--at-msg-box-user-bg) !important;
   -webkit-backdrop-filter: var(--at-msg-box-filter) !important;
