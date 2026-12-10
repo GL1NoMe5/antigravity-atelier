@@ -442,15 +442,15 @@ html[data-ag-atelier="1"][data-ag-scene="dragon"] {
   box-shadow: 0 0 0 1px var(--at-accent-soft), var(--at-shadow-composer);
 }
 
-/* Thinking Pulse: whisper-thin specular effort rim (animates opacity on compositor in motion.css) */
+/* Thinking Pulse: crisp luminous effort rim (animates opacity on compositor in motion.css) */
 [data-ag-atelier="1"] .surface-composer::after,
 [data-ag-atelier="1"] .at-composer::after,
 [data-ag-atelier="1"] [data-testid="agent-input-box"]:not(:has(.surface-composer))::after {
   content: "";
   position: absolute;
-  inset: 0;
+  inset: -1px;
   border-radius: inherit;
-  padding: 1.5px;
+  padding: 2px;
   pointer-events: none;
   z-index: 3;
   background: var(--at-thinking-rim);
@@ -470,20 +470,22 @@ html[data-ag-atelier="1"][data-ag-agent-busy="1"]:not([data-ag-reduced-motion="1
 html[data-ag-atelier="1"][data-ag-agent-busy="1"]:not([data-ag-reduced-motion="1"]):not([data-ag-zen="1"]) [data-testid="agent-input-box"]:not(:has(.surface-composer)) {
   box-shadow:
     0 0 0 1px var(--at-thinking-glow),
-    0 0 20px var(--at-thinking-glow),
-    var(--at-shadow-composer);
+    0 0 10px var(--at-thinking-glow),
+    0 0 26px var(--at-thinking-glow),
+    var(--at-shadow-composer) !important;
 }
 
 html[data-ag-atelier="1"][data-ag-agent-busy="1"]:not([data-ag-reduced-motion="1"]):not([data-ag-zen="1"]) .surface-composer::after,
 html[data-ag-atelier="1"][data-ag-agent-busy="1"]:not([data-ag-reduced-motion="1"]):not([data-ag-zen="1"]) .at-composer::after,
 html[data-ag-atelier="1"][data-ag-agent-busy="1"]:not([data-ag-reduced-motion="1"]):not([data-ag-zen="1"]) [data-testid="agent-input-box"]:not(:has(.surface-composer))::after {
-  opacity: 0.88;
+  opacity: 0.96;
 }
 
 html[data-ag-atelier="1"][data-ag-agent-busy="1"][data-ag-effort="xhigh"]:not([data-ag-reduced-motion="1"]):not([data-ag-zen="1"]) .surface-composer::after,
 html[data-ag-atelier="1"][data-ag-agent-busy="1"][data-ag-effort="xhigh"]:not([data-ag-reduced-motion="1"]):not([data-ag-zen="1"]) .at-composer::after,
 html[data-ag-atelier="1"][data-ag-agent-busy="1"][data-ag-effort="xhigh"]:not([data-ag-reduced-motion="1"]):not([data-ag-zen="1"]) [data-testid="agent-input-box"]:not(:has(.surface-composer))::after {
   background-size: 200% 100%;
+  background-repeat: repeat-x;
 }
 
 [data-ag-atelier="1"] .surface-composer-card {

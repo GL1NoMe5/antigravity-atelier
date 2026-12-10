@@ -257,6 +257,17 @@ export function isEligiblePageTarget(target) {
   ) {
     return false;
   }
+  if (url.startsWith('http://') || url.startsWith('https://')) {
+    try {
+      const parsed = new URL(url);
+      const host = parsed.hostname.toLowerCase();
+      if (host !== '127.0.0.1' && host !== 'localhost' && host !== '[::1]' && host !== '::1') {
+        return false;
+      }
+    } catch {
+      return false;
+    }
+  }
   return true;
 }
 

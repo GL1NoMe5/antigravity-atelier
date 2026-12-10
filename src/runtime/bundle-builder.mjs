@@ -42,6 +42,8 @@ const SOUND_BANK_IDS = Object.freeze([
   'astral-toggle-on',
   'astral-toggle-off',
   'astral-portal',
+  'message-send',
+  'task-complete',
   'effort-1-frost',
   'effort-2-liquid',
   'effort-3-vapor',
@@ -980,7 +982,8 @@ ${compiledModules}
   function reconcileModelSelectorPanel() {
     if (!currentConfig.effortSlider) {
       if (effortSliderController) {
-        teardownEffortSlider(false);
+        teardownNativeChimeSuppressor();
+    teardownEffortSlider(false);
       }
       return;
     }
@@ -1249,7 +1252,8 @@ ${compiledModules}
         try { settingsPopoverController.close(); } catch {}
       }
       if (effortSliderController) {
-        teardownEffortSlider(false);
+        teardownNativeChimeSuppressor();
+    teardownEffortSlider(false);
       }
       hideNodeForZen(asciiLayerEl);
       hideNodeForZen(asciiScrimEl);
@@ -1340,6 +1344,172 @@ ${compiledModules}
     return !currentlyOpen;
   }
 
+  const NATIVE_DONE_SOUND_RE = /(?:antigravity|jetski)CascadeDone\\.(?:mp3|wav|ogg|webm)/i;
+  const NATIVE_APPROVAL_SOUND_RE = /(?:antigravity|jetski)ActionRequired\\.(?:mp3|wav|ogg|webm)/i;
+  const NATIVE_CHIME_WINDOW_MS = 2800;
+
+  let resourceObserver = null;
+  let lastNativeChimeKind = '';
+  let lastNativeChimeAt = 0;
+  let lastAtelierChimeKind = '';
+  let lastAtelierChimeAt = 0;
+  let origMediaPlay = null;
+  let wrappedMediaPlay = null;
+
+  function nowPerfMs() {
+    return typeof performance !== 'undefined' && typeof performance.now === 'function'
+      ? performance.now()
+      : Date.now();
+  }
+
+  function classifyNativeSoundUrl(url) {
+    if (typeof url !== 'string' || !url) return '';
+    if (NATIVE_DONE_SOUND_RE.test(url)) return 'done';
+    if (NATIVE_APPROVAL_SOUND_RE.test(url)) return 'approval';
+    return '';
+  }
+
+  function recordNativeChimeResource(url) {
+    const kind = classifyNativeSoundUrl(url);
+    if (!kind) return;
+    lastNativeChimeKind = kind;
+    lastNativeChimeAt = nowPerfMs();
+  }
+
+  function detectRecentNativeChimeKind() {
+    const now = nowPerfMs();
+    if (lastNativeChimeKind && now - lastNativeChimeAt <= NATIVE_CHIME_WINDOW_MS) {
+      return lastNativeChimeKind;
+    }
+
+    if (typeof performance !== 'undefined' && typeof performance.getEntriesByType === 'function') {
+      try {
+        const entries = performance.getEntriesByType('resource');
+        const startIdx = Math.max(0, entries.length - 16);
+        for (let i = entries.length - 1; i >= startIdx; i -= 1) {
+          const entry = entries[i];
+          const kind = classifyNativeSoundUrl(entry && entry.name);
+          if (!kind) continue;
+          const finishedAt =
+            Number.isFinite(entry.responseEnd) && entry.responseEnd > 0
+              ? entry.responseEnd
+              : (Number.isFinite(entry.startTime) ? entry.startTime : 0);
+          if (now - finishedAt <= NATIVE_CHIME_WINDOW_MS) {
+            lastNativeChimeKind = kind;
+            lastNativeChimeAt = finishedAt;
+            return kind;
+          }
+        }
+      } catch {}
+    }
+
+    if (lastAtelierChimeKind && now - lastAtelierChimeAt <= NATIVE_CHIME_WINDOW_MS) {
+      return lastAtelierChimeKind;
+    }
+
+    return '';
+  }
+
+  function installNativeChimeSuppressor() {
+    if (typeof PerformanceObserver === 'function' && !resourceObserver) {
+      try {
+        resourceObserver = new PerformanceObserver((list) => {
+          if (destroyed) return;
+          const entries = list.getEntries();
+          for (let i = 0; i < entries.length; i += 1) {
+            recordNativeChimeResource(entries[i] && entries[i].name);
+          }
+        });
+        resourceObserver.observe({ type: 'resource', buffered: false });
+      } catch {
+        resourceObserver = null;
+      }
+    }
+
+    if (typeof HTMLMediaElement === 'undefined' || !HTMLMediaElement.prototype || origMediaPlay) {
+      return;
+    }
+    const nativePlay = HTMLMediaElement.prototype.play;
+    if (typeof nativePlay !== 'function') return;
+
+    origMediaPlay = nativePlay;
+    wrappedMediaPlay = function atelierMediaPlayGuard() {
+      const shouldIntercept =
+        !destroyed &&
+        !zenHidden &&
+        Boolean(currentConfig.soundEffects) &&
+        Boolean(currentConfig.completionChime);
+
+      if (shouldIntercept && this && this.isConnected === false) {
+        const isAudioEl =
+          (typeof HTMLAudioElement !== 'undefined' && this instanceof HTMLAudioElement) ||
+          String(this.tagName || '').toUpperCase() === 'AUDIO';
+        if (isAudioEl && !this.srcObject) {
+          const src = String(this.currentSrc || this.src || '');
+          let matchedKind = classifyNativeSoundUrl(src);
+          if (!matchedKind && src.startsWith('blob:')) {
+            matchedKind = detectRecentNativeChimeKind();
+          }
+          if (matchedKind) {
+            // Suppress duplicate host notification chime cleanly and dispatch 'ended'
+            // so the host's URL.revokeObjectURL cleanup still executes without leaking.
+            const audioEl = this;
+            try {
+              window.setTimeout(() => {
+                try {
+                  if (typeof Event === 'function' && typeof audioEl.dispatchEvent === 'function') {
+                    audioEl.dispatchEvent(new Event('ended'));
+                  }
+                } catch {}
+              }, 0);
+            } catch {}
+
+            if (soundController) {
+              if (matchedKind === 'approval' && typeof soundController.playApprovalNeeded === 'function') {
+                lastAtelierChimeKind = 'approval';
+                lastAtelierChimeAt = nowPerfMs();
+                soundController.playApprovalNeeded();
+              } else if (typeof soundController.playTaskComplete === 'function') {
+                lastAtelierChimeKind = 'done';
+                lastAtelierChimeAt = nowPerfMs();
+                soundController.playTaskComplete();
+              }
+            }
+            return Promise.resolve();
+          }
+        }
+      }
+
+      return origMediaPlay.apply(this, arguments);
+    };
+
+    try {
+      HTMLMediaElement.prototype.play = wrappedMediaPlay;
+    } catch {
+      origMediaPlay = null;
+      wrappedMediaPlay = null;
+    }
+  }
+
+  function teardownNativeChimeSuppressor() {
+    if (resourceObserver) {
+      try { resourceObserver.disconnect(); } catch {}
+      resourceObserver = null;
+    }
+    if (
+      origMediaPlay &&
+      typeof HTMLMediaElement !== 'undefined' &&
+      HTMLMediaElement.prototype &&
+      HTMLMediaElement.prototype.play === wrappedMediaPlay
+    ) {
+      try {
+        HTMLMediaElement.prototype.play = origMediaPlay;
+      } catch {}
+    }
+    origMediaPlay = null;
+    wrappedMediaPlay = null;
+  }
+
   function evaluateAgentLifecycleState() {
     if (destroyed || typeof detectAgentDomState !== 'function') return;
 
@@ -1379,10 +1549,14 @@ ${compiledModules}
         const busyDuration = agentBusySince > 0 ? now - agentBusySince : 0;
         agentBusySince = 0;
         if (busyDuration >= MIN_BUSY_FOR_CHIME_MS && typeof soundController.playTaskComplete === 'function') {
+          lastAtelierChimeKind = 'done';
+          lastAtelierChimeAt = nowPerfMs();
           soundController.playTaskComplete();
         }
       }
       if (!prevApproval && nextApproval && typeof soundController.playApprovalNeeded === 'function') {
+        lastAtelierChimeKind = 'approval';
+        lastAtelierChimeAt = nowPerfMs();
         soundController.playApprovalNeeded();
       }
     } else if (!nextBusy) {
@@ -1564,7 +1738,8 @@ ${compiledModules}
 
     if (zenHidden) {
       if (effortSliderController) {
-        teardownEffortSlider(false);
+        teardownNativeChimeSuppressor();
+    teardownEffortSlider(false);
       }
     } else if (!currentConfig.effortSlider) {
       teardownEffortSlider();
@@ -1657,6 +1832,7 @@ ${compiledModules}
     document.removeEventListener('keydown', handleAudioKeydown, true);
     document.removeEventListener('click', handleGlobalAstralClick, true);
 
+    teardownNativeChimeSuppressor();
     teardownEffortSlider(false);
 
     if (soundController) {
@@ -1853,6 +2029,7 @@ ${compiledModules}
     }
   }
 
+  installNativeChimeSuppressor();
   document.addEventListener('pointerdown', handleAudioGestureUnlock, true);
   document.addEventListener('keydown', handleAtelierShortcutKeydown, true);
   document.addEventListener('keydown', handleAudioKeydown, true);

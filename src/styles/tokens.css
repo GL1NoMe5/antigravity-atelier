@@ -206,14 +206,14 @@
   --at-effort-xhigh: #C9BAFC;
 
   /* Quiet-luxury Thinking Pulse specular rim & ambient whisper tokens */
-  --at-thinking-low-rim: linear-gradient(135deg, rgba(162, 226, 255, 0.72) 0%, rgba(162, 226, 255, 0.22) 50%, rgba(198, 240, 255, 0.68) 100%);
-  --at-thinking-med-rim: linear-gradient(135deg, rgba(106, 219, 214, 0.72) 0%, rgba(69, 213, 204, 0.22) 50%, rgba(154, 240, 236, 0.68) 100%);
-  --at-thinking-high-rim: linear-gradient(135deg, rgba(243, 169, 130, 0.74) 0%, rgba(243, 169, 130, 0.22) 50%, rgba(252, 206, 174, 0.70) 100%);
-  --at-thinking-xhigh-rim: linear-gradient(90deg, rgba(106, 216, 255, 0.78) 0%, rgba(150, 164, 255, 0.78) 16.67%, rgba(206, 155, 255, 0.78) 33.33%, rgba(243, 154, 208, 0.78) 50%, rgba(246, 202, 126, 0.78) 66.67%, rgba(106, 227, 203, 0.78) 83.33%, rgba(106, 216, 255, 0.78) 100%);
-  --at-thinking-low-glow: rgba(162, 226, 255, 0.15);
-  --at-thinking-med-glow: rgba(69, 213, 204, 0.15);
-  --at-thinking-high-glow: rgba(243, 169, 130, 0.15);
-  --at-thinking-xhigh-glow: rgba(184, 164, 255, 0.17);
+  --at-thinking-low-rim: linear-gradient(135deg, rgba(162, 226, 255, 0.94) 0%, rgba(162, 226, 255, 0.46) 50%, rgba(206, 244, 255, 0.92) 100%);
+  --at-thinking-med-rim: linear-gradient(135deg, rgba(106, 224, 218, 0.94) 0%, rgba(69, 213, 204, 0.46) 50%, rgba(160, 244, 240, 0.92) 100%);
+  --at-thinking-high-rim: linear-gradient(135deg, rgba(248, 174, 134, 0.94) 0%, rgba(243, 169, 130, 0.46) 50%, rgba(254, 212, 180, 0.92) 100%);
+  --at-thinking-xhigh-rim: linear-gradient(90deg, rgba(106, 216, 255, 0.95) 0%, rgba(154, 168, 255, 0.95) 16.67%, rgba(212, 160, 255, 0.95) 33.33%, rgba(250, 158, 212, 0.95) 50%, rgba(252, 208, 132, 0.95) 66.67%, rgba(112, 234, 210, 0.95) 83.33%, rgba(106, 216, 255, 0.95) 100%);
+  --at-thinking-low-glow: rgba(142, 218, 255, 0.28);
+  --at-thinking-med-glow: rgba(69, 213, 204, 0.28);
+  --at-thinking-high-glow: rgba(243, 169, 130, 0.28);
+  --at-thinking-xhigh-glow: rgba(184, 164, 255, 0.32);
   --at-thinking-rim: var(--at-thinking-high-rim);
   --at-thinking-glow: var(--at-thinking-high-glow);
 
@@ -586,14 +586,14 @@
   --at-effort-high: #A54310;
   --at-effort-xhigh: #5432C2;
 
-  --at-thinking-low-rim: linear-gradient(135deg, rgba(6, 98, 150, 0.66) 0%, rgba(6, 98, 150, 0.20) 50%, rgba(18, 132, 186, 0.60) 100%);
-  --at-thinking-med-rim: linear-gradient(135deg, rgba(5, 108, 112, 0.66) 0%, rgba(5, 108, 112, 0.20) 50%, rgba(16, 146, 136, 0.60) 100%);
-  --at-thinking-high-rim: linear-gradient(135deg, rgba(165, 67, 16, 0.66) 0%, rgba(165, 67, 16, 0.20) 50%, rgba(202, 98, 38, 0.60) 100%);
-  --at-thinking-xhigh-rim: linear-gradient(90deg, rgba(3, 105, 161, 0.72) 0%, rgba(67, 56, 202, 0.72) 16.67%, rgba(126, 34, 206, 0.72) 33.33%, rgba(190, 24, 93, 0.72) 50%, rgba(180, 83, 9, 0.72) 66.67%, rgba(15, 118, 110, 0.72) 83.33%, rgba(3, 105, 161, 0.72) 100%);
-  --at-thinking-low-glow: rgba(6, 98, 150, 0.13);
-  --at-thinking-med-glow: rgba(5, 108, 112, 0.13);
-  --at-thinking-high-glow: rgba(165, 67, 16, 0.13);
-  --at-thinking-xhigh-glow: rgba(84, 50, 194, 0.14);
+  --at-thinking-low-rim: linear-gradient(135deg, rgba(6, 108, 166, 0.92) 0%, rgba(14, 138, 194, 0.48) 50%, rgba(6, 108, 166, 0.90) 100%);
+  --at-thinking-med-rim: linear-gradient(135deg, rgba(5, 118, 122, 0.92) 0%, rgba(16, 158, 148, 0.48) 50%, rgba(5, 118, 122, 0.90) 100%);
+  --at-thinking-high-rim: linear-gradient(135deg, rgba(176, 72, 18, 0.92) 0%, rgba(214, 108, 42, 0.48) 50%, rgba(176, 72, 18, 0.90) 100%);
+  --at-thinking-xhigh-rim: linear-gradient(90deg, rgba(3, 105, 161, 0.94) 0%, rgba(67, 56, 202, 0.94) 16.67%, rgba(126, 34, 206, 0.94) 33.33%, rgba(190, 24, 93, 0.94) 50%, rgba(180, 83, 9, 0.94) 66.67%, rgba(15, 118, 110, 0.94) 83.33%, rgba(3, 105, 161, 0.94) 100%);
+  --at-thinking-low-glow: rgba(6, 108, 166, 0.26);
+  --at-thinking-med-glow: rgba(5, 118, 122, 0.26);
+  --at-thinking-high-glow: rgba(176, 72, 18, 0.26);
+  --at-thinking-xhigh-glow: rgba(92, 56, 206, 0.28);
 
   color-scheme: light;
 }
@@ -779,14 +779,14 @@
   --at-effort-high: #A34210;
   --at-effort-xhigh: #5232BE;
 
-  --at-thinking-low-rim: linear-gradient(135deg, rgba(5, 97, 145, 0.66) 0%, rgba(5, 97, 145, 0.20) 50%, rgba(16, 130, 180, 0.60) 100%);
-  --at-thinking-med-rim: linear-gradient(135deg, rgba(7, 109, 82, 0.66) 0%, rgba(7, 109, 82, 0.20) 50%, rgba(16, 148, 112, 0.60) 100%);
-  --at-thinking-high-rim: linear-gradient(135deg, rgba(163, 66, 16, 0.66) 0%, rgba(163, 66, 16, 0.20) 50%, rgba(198, 96, 36, 0.60) 100%);
-  --at-thinking-xhigh-rim: linear-gradient(90deg, rgba(3, 105, 161, 0.72) 0%, rgba(67, 56, 202, 0.72) 16.67%, rgba(126, 34, 206, 0.72) 33.33%, rgba(190, 24, 93, 0.72) 50%, rgba(180, 83, 9, 0.72) 66.67%, rgba(15, 118, 110, 0.72) 83.33%, rgba(3, 105, 161, 0.72) 100%);
-  --at-thinking-low-glow: rgba(5, 97, 145, 0.13);
-  --at-thinking-med-glow: rgba(7, 109, 82, 0.13);
-  --at-thinking-high-glow: rgba(163, 66, 16, 0.13);
-  --at-thinking-xhigh-glow: rgba(82, 50, 190, 0.14);
+  --at-thinking-low-rim: linear-gradient(135deg, rgba(5, 106, 158, 0.92) 0%, rgba(16, 138, 190, 0.48) 50%, rgba(5, 106, 158, 0.90) 100%);
+  --at-thinking-med-rim: linear-gradient(135deg, rgba(7, 120, 90, 0.92) 0%, rgba(18, 160, 122, 0.48) 50%, rgba(7, 120, 90, 0.90) 100%);
+  --at-thinking-high-rim: linear-gradient(135deg, rgba(174, 72, 18, 0.92) 0%, rgba(212, 106, 40, 0.48) 50%, rgba(174, 72, 18, 0.90) 100%);
+  --at-thinking-xhigh-rim: linear-gradient(90deg, rgba(3, 105, 161, 0.94) 0%, rgba(67, 56, 202, 0.94) 16.67%, rgba(126, 34, 206, 0.94) 33.33%, rgba(190, 24, 93, 0.94) 50%, rgba(180, 83, 9, 0.94) 66.67%, rgba(15, 118, 110, 0.94) 83.33%, rgba(3, 105, 161, 0.94) 100%);
+  --at-thinking-low-glow: rgba(5, 106, 158, 0.26);
+  --at-thinking-med-glow: rgba(7, 120, 90, 0.26);
+  --at-thinking-high-glow: rgba(174, 72, 18, 0.26);
+  --at-thinking-xhigh-glow: rgba(88, 54, 202, 0.28);
 
   color-scheme: light;
 }

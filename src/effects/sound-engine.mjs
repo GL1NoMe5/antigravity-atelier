@@ -17,6 +17,8 @@ export const SOUND_IDS = Object.freeze([
   'astral-toggle-on',
   'astral-toggle-off',
   'astral-portal',
+  'message-send',
+  'task-complete',
   'effort-1-frost',
   'effort-2-liquid',
   'effort-3-vapor',
@@ -626,8 +628,7 @@ export function createSoundEngine(options = {}) {
       const nowMs = Date.now();
       if (nowMs - lastSendAt < 180) return;
       lastSendAt = nowMs;
-      playClip('astral-open', { gain: 0.48, rate: 1.12 });
-      playClip('astral-portal', { gain: 0.24, rate: 1.18, duration: 0.42, lowpassHz: 9500 });
+      playClip('message-send', { gain: 0.78, rate: 1.0 });
     },
 
     playSliderTick(norm01) {
@@ -668,21 +669,11 @@ export function createSoundEngine(options = {}) {
     playTaskComplete() {
       if (destroyed || !enabled || !completionChime || volume <= 0.001) return;
       const nowMs = Date.now();
-      if (nowMs - lastTaskCompleteAt < 1200) return;
+      if (nowMs - lastTaskCompleteAt < 2400) return;
       lastTaskCompleteAt = nowMs;
-      playClip('effort-1-frost', {
-        gain: 0.42,
-        rate: 1.06,
-        lowpassHz: 7800,
-        allowHidden: true,
-        requireCompletionChime: true
-      });
-      playClip('effort-4-cosmos-hit', {
-        gain: 0.34,
-        rate: 1.18,
-        delay: 0.14,
-        duration: 1.2,
-        lowpassHz: 6200,
+      playClip('task-complete', {
+        gain: 0.84,
+        rate: 1.0,
         allowHidden: true,
         requireCompletionChime: true
       });
@@ -691,7 +682,7 @@ export function createSoundEngine(options = {}) {
     playApprovalNeeded() {
       if (destroyed || !enabled || !completionChime || volume <= 0.001) return;
       const nowMs = Date.now();
-      if (nowMs - lastApprovalAt < 1500) return;
+      if (nowMs - lastApprovalAt < 2400) return;
       lastApprovalAt = nowMs;
       playClip('astral-open', {
         gain: 0.44,

@@ -61,7 +61,7 @@ import {
   createSoundEngine,
 } from '../src/effects/sound-engine.mjs';
 import { parseInjectorArgs } from '../src/runtime/injector.mjs';
-import { getCandidateDevToolsPortFiles } from '../src/runtime/cdp-client.mjs';
+import { getCandidateDevToolsPortFiles, isEligiblePageTarget } from '../src/runtime/cdp-client.mjs';
 import {
   ATELIER_VERSION,
   ATELIER_STYLE_ID,
@@ -1281,7 +1281,7 @@ test('styles integrity: every var(--at-*) token referenced in stylesheets is def
 /* 8. Offline CC0 Astral & Crystalline Sound Bank + Sound Engine              */
 /* -------------------------------------------------------------------------- */
 
-test('sound bank: loadBundledSoundBank loads all 11 valid WebM Opus clips offline', async () => {
+test('sound bank: loadBundledSoundBank loads all 13 valid WebM Opus clips offline', async () => {
   const bank = loadBundledSoundBank(ROOT_DIR);
   assert.equal(Object.keys(bank).length, SOUND_IDS.length);
 
@@ -1909,7 +1909,8 @@ test('sound engine v5: focused vs full profile filtering, hidden-tab completion/
     engine.playEffortScrub(0.9);
     engine.playMessageSend();
     engine.playSceneSwitch('dragon');
-    assert.equal(startedShots.length, 5, 'Focused profile must keep effort/send/scene cues active');
+    assert.equal(startedShots.length, 4, 'Focused profile must keep effort/send/scene cues active');
+    assert.equal(startedShots[2].tag, 'message-send', 'playMessageSend must play dedicated message-send clip');
 
     // Switching to 'full' re-enables UI chatter cues
     engine.setProfile('full');
@@ -1919,10 +1920,10 @@ test('sound engine v5: focused vs full profile filtering, hidden-tab completion/
     engine.playClose();
     engine.playToggle(false);
     engine.playSliderTick(0.6);
-    assert.equal(startedShots.length, 10, 'Full profile must play all UI chatter cues');
+    assert.equal(startedShots.length, 9, 'Full profile must play all UI chatter cues');
 
     // Node disconnect check on onended: playSceneSwitch('dragon') creates src + biquad filter + gain
-    const sceneShot = startedShots[4];
+    const sceneShot = startedShots[3];
     assert.ok(sceneShot && sceneShot.tag === 'astral-portal' && typeof sceneShot.src.onended === 'function');
     const filterBefore = createdNodes.filters.reduce((acc, n) => acc + n.disconnected, 0);
     const gainBefore = createdNodes.gains.reduce((acc, n) => acc + n.disconnected, 0);
@@ -1945,14 +1946,14 @@ test('sound engine v5: focused vs full profile filtering, hidden-tab completion/
     assert.equal(startedShots.length, countBeforeHidden, 'Normal cues must stay muted while document.hidden === true');
 
     engine.playTaskComplete();
-    assert.equal(startedShots.length, countBeforeHidden + 2, 'playTaskComplete must play 2-clip cadence even when document.hidden === true');
+    assert.equal(startedShots.length, countBeforeHidden + 1, 'playTaskComplete must play dedicated task-complete clip even when document.hidden === true');
     assert.deepEqual(
       startedShots.slice(countBeforeHidden).map((s) => s.tag),
-      ['effort-1-frost', 'effort-4-cosmos-hit']
+      ['task-complete']
     );
-    // Debounce (<1200ms) prevents double-fire
+    // Debounce (<2400ms) prevents double-fire
     engine.playTaskComplete();
-    assert.equal(startedShots.length, countBeforeHidden + 2, 'playTaskComplete must debounce rapid duplicate calls');
+    assert.equal(startedShots.length, countBeforeHidden + 1, 'playTaskComplete must debounce rapid duplicate calls');
 
     const countBeforeApproval = startedShots.length;
     engine.playApprovalNeeded();
@@ -2200,6 +2201,14 @@ test('selectors v5: detectAgentDomState detects visible busy/approval cues and i
     AGENT_LIFECYCLE_SELECTORS.approvalAction.includes('[data-testid*="permission" i]'),
     false,
     'approvalAction must not include broad [data-testid*="permission" i] selector'
+  );
+  assert.ok(
+    AGENT_LIFECYCLE_SELECTORS.stopGeneratingButton.includes('[data-testid="input-cancel-button"]'),
+    'stopGeneratingButton must include live Antigravity input-cancel-button primary tier'
+  );
+  assert.ok(
+    AGENT_LIFECYCLE_SELECTORS.stopGeneratingButton.includes('.agy-stop-button'),
+    'stopGeneratingButton must include live Antigravity .agy-stop-button tier'
   );
   assert.ok(
     AGENT_LIFECYCLE_SELECTORS.stopGeneratingButton.some(
@@ -2588,11 +2597,11 @@ test('styles v5: Off scene disables all 6 backdrop-filter tokens, and Thinking P
   const compactMotion = compactCss(motionCss);
 
   assert.ok(
-    compactMotion.includes('@keyframes at-thinking-breathe{0%,100%{opacity:0.34}50%{opacity:0.96}}'),
+    compactMotion.includes('@keyframes at-thinking-breathe{0%,100%{opacity:0.50}50%{opacity:1}}'),
     'Thinking Pulse @keyframes at-thinking-breathe must survive compactCss'
   );
   assert.ok(
-    compactMotion.includes('animation:at-thinking-breathe 2.6s ease-in-out infinite'),
+    compactMotion.includes('animation:at-thinking-breathe 2.2s ease-in-out infinite'),
     'Thinking Pulse animation rule must survive compactCss'
   );
   assert.ok(
@@ -2615,4 +2624,181 @@ test('styles v5: Off scene disables all 6 backdrop-filter tokens, and Thinking P
     compactMotion.includes('transition-behavior:allow-discrete'),
     'Separate transition-behavior:allow-discrete declaration must survive compactCss'
   );
+});
+
+test('runtime v5: native completion/approval chime suppressor prevents double playback, preserves unrelated media, and restores HTMLMediaElement.prototype.play on destroy', async () => {
+  // 1. CDP page-target filter rejects external embedded-browser websites while allowing local host app windows
+  assert.equal(
+    isEligiblePageTarget({ type: 'page', url: 'https://127.0.0.1:57788/c/abc' }),
+    true
+  );
+  assert.equal(
+    isEligiblePageTarget({ type: 'page', url: 'http://localhost:57788/' }),
+    true
+  );
+  assert.equal(
+    isEligiblePageTarget({ type: 'page', url: 'file:///Applications/Antigravity.app/index.html' }),
+    true
+  );
+  assert.equal(
+    isEligiblePageTarget({ type: 'page', url: 'https://example.com/article' }),
+    false,
+    'Embedded browser web pages must never be eligible injection targets'
+  );
+
+  // 2. Run compiled bundle in an isolated VM with mocked HTMLMediaElement / HTMLAudioElement / PerformanceResourceTiming
+  const bundle = buildInjectBundle({
+    rootDir: ROOT_DIR,
+    config: { soundEffects: true, completionChime: true, soundVolume: 0.7 },
+  });
+
+  const nativePlayCalls = [];
+  class MockMediaElement {
+    constructor(tagName = 'AUDIO', { isConnected = false, src = '', srcObject = null } = {}) {
+      this.tagName = tagName;
+      this.isConnected = isConnected;
+      this.src = src;
+      this.currentSrc = src;
+      this.srcObject = srcObject;
+      this.dispatched = [];
+    }
+    dispatchEvent(ev) {
+      this.dispatched.push(ev?.type || '');
+      return true;
+    }
+  }
+  const origPlay = function origPlayImpl() {
+    nativePlayCalls.push(this.src || this.tagName);
+    return Promise.resolve('native');
+  };
+  MockMediaElement.prototype.play = origPlay;
+
+  class MockAudioElement extends MockMediaElement {
+    constructor(opts) {
+      super('AUDIO', opts);
+    }
+  }
+
+  let perfNow = 1000;
+  const resourceEntries = [];
+  const noopEl = () => ({
+    nodeType: 1,
+    tagName: 'DIV',
+    style: { setProperty() {}, removeProperty() {}, getPropertyValue() { return ''; } },
+    dataset: {},
+    classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } },
+    setAttribute() {},
+    getAttribute() { return null; },
+    hasAttribute() { return false; },
+    removeAttribute() {},
+    appendChild(c) { return c; },
+    insertBefore(c) { return c; },
+    remove() {},
+    contains() { return false; },
+    focus() {},
+    querySelector() { return null; },
+    querySelectorAll() { return []; },
+    addEventListener() {},
+    removeEventListener() {},
+    getContext() { return null; },
+    getBoundingClientRect() { return { width: 0, height: 0, top: 0, left: 0, right: 0, bottom: 0 }; },
+  });
+
+  const rootEl = noopEl();
+  const headEl = noopEl();
+  const bodyEl = noopEl();
+  const timers = [];
+  const docObj = {
+    readyState: 'complete',
+    hidden: false,
+    documentElement: rootEl,
+    head: headEl,
+    body: bodyEl,
+    getElementById() { return null; },
+    createElement() { return noopEl(); },
+    createElementNS() { return noopEl(); },
+    querySelector() { return null; },
+    querySelectorAll() { return []; },
+    addEventListener() {},
+    removeEventListener() {},
+  };
+
+  const sandbox = {
+    console,
+    Date,
+    Math,
+    JSON,
+    Object,
+    Array,
+    Map,
+    Set,
+    Promise,
+    RegExp,
+    Number,
+    String,
+    Boolean,
+    Error,
+    Uint8Array,
+    Event: class MockEvent { constructor(type) { this.type = type; } },
+    HTMLMediaElement: MockMediaElement,
+    HTMLAudioElement: MockAudioElement,
+    performance: {
+      now: () => perfNow,
+      getEntriesByType: (type) => (type === 'resource' ? resourceEntries.slice() : []),
+    },
+    document: docObj,
+    navigator: { platform: 'Win32', userAgent: 'Windows' },
+    addEventListener() {},
+    removeEventListener() {},
+    requestAnimationFrame() { return 0; },
+    cancelAnimationFrame() {},
+    setTimeout(fn) {
+      timers.push(fn);
+      return timers.length;
+    },
+    clearTimeout() {},
+  };
+  sandbox.window = sandbox;
+  sandbox.top = sandbox;
+  sandbox.globalThis = sandbox;
+
+  vm.runInNewContext(bundle, sandbox);
+  assert.notEqual(MockMediaElement.prototype.play, origPlay, 'Bundle should install native chime guard');
+
+  // Case A: Detached blob audio right after antigravityCascadeDone.mp3 resource fetch -> suppressed cleanly
+  resourceEntries.push({
+    name: 'https://127.0.0.1:57788/antigravityCascadeDone.mp3',
+    startTime: 960,
+    responseEnd: 990,
+  });
+  const hostChimeAudio = new MockAudioElement({ isConnected: false, src: 'blob:https://127.0.0.1:57788/done-1' });
+  await hostChimeAudio.play();
+  assert.equal(nativePlayCalls.length, 0, 'Duplicate host CascadeDone chime must be suppressed');
+  while (timers.length > 0) timers.shift()();
+  assert.ok(hostChimeAudio.dispatched.includes('ended'), 'Suppressed audio must dispatch ended so host revokes blob URL');
+
+  // Case B: Unrelated connected audio, video, and stale blob audio (voice preview) MUST pass through untouched
+  perfNow = 10000;
+  const connectedAudio = new MockAudioElement({ isConnected: true, src: 'blob:https://127.0.0.1:57788/voice-preview' });
+  const videoEl = new MockMediaElement('VIDEO', { isConnected: false, src: 'blob:https://127.0.0.1:57788/clip' });
+  const voicePreviewBlob = new MockAudioElement({ isConnected: false, src: 'blob:https://127.0.0.1:57788/voice-1' });
+  await connectedAudio.play();
+  await videoEl.play();
+  await voicePreviewBlob.play();
+  assert.equal(nativePlayCalls.length, 3, 'Connected audio, video, and unrelated voice previews must play natively');
+
+  // Case C: When completionChime is disabled, native host chime plays untouched
+  sandbox.window.__agAtelier.applyConfig({ completionChime: false });
+  resourceEntries.push({
+    name: 'https://127.0.0.1:57788/antigravityCascadeDone.mp3',
+    startTime: 9970,
+    responseEnd: 9995,
+  });
+  const allowedNativeChime = new MockAudioElement({ isConnected: false, src: 'blob:https://127.0.0.1:57788/done-2' });
+  await allowedNativeChime.play();
+  assert.equal(nativePlayCalls.length, 4, 'When Atelier completionChime is off, stock Antigravity chime must play');
+
+  // Case D: destroy() restores original HTMLMediaElement.prototype.play reference bit-for-bit
+  sandbox.window.__agAtelier.destroy();
+  assert.equal(MockMediaElement.prototype.play, origPlay, 'destroy() must restore original HTMLMediaElement.prototype.play');
 });

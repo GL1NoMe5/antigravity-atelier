@@ -9,6 +9,8 @@
 
 export const AGENT_LIFECYCLE_SELECTORS = Object.freeze({
   stopGeneratingButton: Object.freeze([
+    '[data-testid="input-cancel-button"]',
+    '.agy-stop-button',
     '[data-testid="composer-stop-button"]',
     '[data-testid="stop-button"]',
     '[data-testid="stop-generating-button"]',
