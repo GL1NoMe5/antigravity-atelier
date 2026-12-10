@@ -2802,3 +2802,416 @@ test('runtime v5: native completion/approval chime suppressor prevents double pl
   sandbox.window.__agAtelier.destroy();
   assert.equal(MockMediaElement.prototype.play, origPlay, 'destroy() must restore original HTMLMediaElement.prototype.play');
 });
+
+test('runtime v6: chat/project switches suppress phantom chimes, synthetic clicks are ignored, UI cues debounce duplicates, and side-question stop buttons are excluded', async () => {
+  // 1. Selector contract excludes side-question-tab-stop and stop buttons inside historical agent responses
+  assert.ok(
+    AGENT_LIFECYCLE_SELECTORS.stopGeneratingButton.some(
+      (s) => s.includes('not([data-testid="side-question-tab-stop"])') && s.includes('Side Question')
+    ),
+    'stopGeneratingButton aria-label/title tiers must exclude side-question-tab-stop'
+  );
+
+  const makeVisibleEl = (attrs = {}, closestMatch = null) => ({
+    hidden: false,
+    disabled: false,
+    isConnected: true,
+    offsetParent: {},
+    style: {},
+    getAttribute: (k) => (Object.hasOwn(attrs, k) ? attrs[k] : null),
+    closest: (sel) => (typeof closestMatch === 'function' ? closestMatch(sel) : null),
+    getBoundingClientRect: () => ({ width: 28, height: 28 }),
+  });
+
+  const sideQuestionStop = makeVisibleEl({
+    'data-testid': 'side-question-tab-stop',
+    'aria-label': 'Stop Side Question',
+  });
+  const historicalStop = makeVisibleEl(
+    { 'aria-label': 'Stop timer' },
+    (sel) => (sel.includes('agent-response') ? {} : null)
+  );
+  const scopeWithNoise = {
+    matches: () => false,
+    querySelectorAll: (sel) => {
+      if (sel.includes('aria-label*="Stop"')) {
+        return [sideQuestionStop, historicalStop];
+      }
+      return [];
+    },
+  };
+  const noiseDoc = {
+    querySelector: (sel) => (sel === '[data-testid="main-content-body"]' ? scopeWithNoise : null),
+    querySelectorAll: () => [],
+  };
+  assert.deepEqual(
+    detectAgentDomState(noiseDoc),
+    { busy: false, awaitingApproval: false },
+    'Side-question stop and historical message stop buttons must never trigger agentBusy'
+  );
+
+  // 2. Sound engine debounces rapid duplicate tap/open/close/toggle calls
+  const prevWin = globalThis.window;
+  const prevDoc = globalThis.document;
+  const prevAtob = globalThis.atob;
+  const rapidShots = [];
+  class MockRapidAudioContext {
+    constructor() {
+      this.currentTime = 0;
+      this.state = 'running';
+      this.destination = {};
+    }
+    resume() { return Promise.resolve(); }
+    close() { return Promise.resolve(); }
+    createGain() {
+      return {
+        gain: { setValueAtTime() {}, setTargetAtTime() {}, cancelScheduledValues() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} },
+        connect() {},
+        disconnect() {},
+      };
+    }
+    createBufferSource() {
+      const src = {
+        buffer: null,
+        playbackRate: { setValueAtTime() {} },
+        connect() {},
+        disconnect() {},
+        start() { rapidShots.push(src.buffer?.tag || 'unknown'); },
+        stop() {},
+      };
+      return src;
+    }
+    decodeAudioData(ab) {
+      const tag = Buffer.from(new Uint8Array(ab)).toString('utf8');
+      return Promise.resolve({ duration: 0.4, tag });
+    }
+  }
+  try {
+    globalThis.window = { AudioContext: MockRapidAudioContext, setTimeout, clearTimeout };
+    globalThis.document = { hidden: false };
+    globalThis.atob = (s) => Buffer.from(s, 'base64').toString('binary');
+    const mockBank = {};
+    for (const id of SOUND_IDS) {
+      mockBank[id] = Buffer.from(id, 'utf8').toString('base64');
+    }
+    const eng = createSoundEngine({ bankBase64: mockBank, enabled: true, volume: 0.8, profile: 'full' });
+    eng.unlock();
+    await new Promise((r) => setTimeout(r, 20));
+    eng.playTap();
+    eng.playTap();
+    eng.playOpen();
+    eng.playOpen();
+    eng.playClose();
+    eng.playClose();
+    eng.playToggle(true);
+    eng.playToggle(true);
+    assert.deepEqual(
+      rapidShots,
+      ['astral-tap', 'astral-open', 'astral-close', 'astral-toggle-on'],
+      'Rapid duplicate tap/open/close/toggle calls must each play only once'
+    );
+    eng.destroy();
+  } finally {
+    globalThis.window = prevWin;
+    globalThis.document = prevDoc;
+    globalThis.atob = prevAtob;
+  }
+
+  // 3. Compiled bundle VM test: conversation/project switches suppress phantom chimes & synthetic clicks are ignored
+  const bundle = buildInjectBundle({
+    rootDir: ROOT_DIR,
+    config: { soundEffects: true, soundProfile: 'full', completionChime: true, soundVolume: 0.8 },
+  });
+
+  let mockNowMs = 10000;
+  class MockDate extends Date {
+    static now() {
+      return mockNowMs;
+    }
+  }
+
+  const playedClips = [];
+  class MockVmAudioContext {
+    constructor() {
+      this.currentTime = 0;
+      this.state = 'running';
+      this.destination = {};
+    }
+    resume() { return Promise.resolve(); }
+    close() { return Promise.resolve(); }
+    createGain() {
+      return {
+        gain: { setValueAtTime() {}, setTargetAtTime() {}, cancelScheduledValues() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} },
+        connect() {},
+        disconnect() {},
+      };
+    }
+    createBiquadFilter() {
+      return { type: 'lowpass', frequency: { setValueAtTime() {} }, Q: { setValueAtTime() {} }, connect() {}, disconnect() {} };
+    }
+    createBufferSource() {
+      const src = {
+        buffer: null,
+        playbackRate: { setValueAtTime() {} },
+        connect() {},
+        disconnect() {},
+        start() { playedClips.push(src.buffer?.tag || 'clip'); },
+        stop() {},
+      };
+      return src;
+    }
+    decodeAudioData(ab) {
+      // Tag by byte length to distinguish task-complete / astral-tap / astral-open / message-send
+      return Promise.resolve({ duration: 0.6, tag: `len:${ab.byteLength}` });
+    }
+  }
+
+  // Build clip byte-length lookup from the actual bundled bank so we assert exact clips
+  const realBank = loadBundledSoundBank(ROOT_DIR);
+  const tagForClip = (id) => `len:${Buffer.from(realBank[id], 'base64').byteLength}`;
+
+  let currentPathname = '/c/chat-a';
+  let currentSearch = '';
+  let currentCascadeId = 'chat-a';
+  let isBusyDom = true;
+  let isApprovalDom = false;
+
+  const docListeners = new Map();
+  const winListeners = new Map();
+  const navListeners = new Map();
+  const addToMap = (m, ev, fn) => {
+    if (!m.has(ev)) m.set(ev, new Set());
+    m.get(ev).add(fn);
+  };
+  const removeFromMap = (m, ev, fn) => {
+    if (m.has(ev)) m.get(ev).delete(fn);
+  };
+
+  let mutationCallback = null;
+  class MockMutationObserver {
+    constructor(cb) {
+      mutationCallback = cb;
+    }
+    observe() {}
+    disconnect() {
+      mutationCallback = null;
+    }
+  }
+
+  const rootAttrs = new Map();
+  const makeNoopEl = (extra = {}) => ({
+    nodeType: 1,
+    tagName: 'DIV',
+    isConnected: true,
+    offsetParent: {},
+    style: { setProperty() {}, removeProperty() {}, getPropertyValue() { return ''; } },
+    dataset: {},
+    classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } },
+    setAttribute(k, v) { if (this._attrs) this._attrs.set(k, String(v)); },
+    getAttribute(k) { return this._attrs && this._attrs.has(k) ? this._attrs.get(k) : null; },
+    hasAttribute(k) { return Boolean(this._attrs && this._attrs.has(k)); },
+    removeAttribute(k) { if (this._attrs) this._attrs.delete(k); },
+    appendChild(c) { return c; },
+    insertBefore(c) { return c; },
+    remove() {},
+    contains() { return false; },
+    closest() { return null; },
+    matches() { return false; },
+    focus() {},
+    querySelector() { return null; },
+    querySelectorAll() { return []; },
+    addEventListener() {},
+    removeEventListener() {},
+    getContext() { return null; },
+    getBoundingClientRect() { return { width: 28, height: 28, top: 0, left: 0, right: 28, bottom: 28 }; },
+    ...extra,
+  });
+
+  const rootEl = makeNoopEl({ _attrs: rootAttrs });
+  const cancelBtnEl = makeNoopEl({ _attrs: new Map([['data-testid', 'input-cancel-button']]) });
+  const approveBtnEl = makeNoopEl({ _attrs: new Map([['data-testid', 'confirm-command-button']]) });
+  const convViewEl = makeNoopEl({
+    getAttribute(k) {
+      if (k === 'data-cascade-id') return currentCascadeId;
+      return null;
+    },
+    querySelectorAll(sel) {
+      if (isBusyDom && sel.includes('input-cancel-button')) return [cancelBtnEl];
+      if (isApprovalDom && sel.includes('confirm-command-button')) return [approveBtnEl];
+      return [];
+    },
+  });
+
+  const scheduledTimers = [];
+  const docObj = {
+    readyState: 'complete',
+    hidden: false,
+    documentElement: rootEl,
+    head: makeNoopEl(),
+    body: makeNoopEl(),
+    getElementById() { return null; },
+    createElement() { return makeNoopEl(); },
+    createElementNS() { return makeNoopEl(); },
+    querySelector(sel) {
+      if (sel === '[data-testid="conversation-view"]') return convViewEl;
+      return null;
+    },
+    querySelectorAll() { return []; },
+    addEventListener(ev, fn) { addToMap(docListeners, ev, fn); },
+    removeEventListener(ev, fn) { removeFromMap(docListeners, ev, fn); },
+  };
+
+  class MockMediaEl { play() { return Promise.resolve(); } }
+  const origMediaPlay = MockMediaEl.prototype.play;
+
+  const sandbox = {
+    console,
+    Date: MockDate,
+    Math,
+    JSON,
+    Object,
+    Array,
+    Map,
+    Set,
+    Promise,
+    RegExp,
+    Number,
+    String,
+    Boolean,
+    Error,
+    Uint8Array,
+    atob: (s) => Buffer.from(s, 'base64').toString('binary'),
+    AudioContext: MockVmAudioContext,
+    MutationObserver: MockMutationObserver,
+    HTMLMediaElement: MockMediaEl,
+    HTMLAudioElement: class extends MockMediaEl {},
+    performance: { now: () => mockNowMs, getEntriesByType: () => [] },
+    location: {
+      get pathname() { return currentPathname; },
+      get search() { return currentSearch; },
+      hash: '',
+    },
+    navigation: {
+      addEventListener(ev, fn) { addToMap(navListeners, ev, fn); },
+      removeEventListener(ev, fn) { removeFromMap(navListeners, ev, fn); },
+    },
+    document: docObj,
+    navigator: { platform: 'Win32', userAgent: 'Windows' },
+    addEventListener(ev, fn) { addToMap(winListeners, ev, fn); },
+    removeEventListener(ev, fn) { removeFromMap(winListeners, ev, fn); },
+    requestAnimationFrame() { return 0; },
+    cancelAnimationFrame() {},
+    setTimeout(fn) {
+      scheduledTimers.push(fn);
+      return scheduledTimers.length;
+    },
+    clearTimeout() {},
+  };
+  sandbox.window = sandbox;
+  sandbox.top = sandbox;
+  sandbox.globalThis = sandbox;
+
+  const flushTimers = async () => {
+    let guard = 0;
+    while (scheduledTimers.length > 0 && guard < 20) {
+      guard += 1;
+      const fn = scheduledTimers.shift();
+      fn();
+    }
+    await new Promise((r) => setTimeout(r, 10));
+  };
+
+  vm.runInNewContext(bundle, sandbox);
+
+  // Unlock sound bank via trusted pointerdown
+  for (const fn of docListeners.get('pointerdown') || []) fn({ isTrusted: true });
+  await new Promise((r) => setTimeout(r, 25));
+
+  // Initial state: busy in chat-a
+  assert.equal(rootAttrs.get('data-ag-agent-busy'), '1', 'Initial busy chat-a should activate Thinking Pulse');
+  assert.equal(playedClips.length, 0);
+
+  // Advance 3s in chat-a, then switch to idle chat-b (via route + cascade-id change)
+  mockNowMs += 3000;
+  currentPathname = '/c/chat-b';
+  currentCascadeId = 'chat-b';
+  isBusyDom = false;
+  for (const fn of navListeners.get('currententrychange') || []) fn({});
+  await flushTimers();
+
+  assert.equal(rootAttrs.has('data-ag-agent-busy'), false, 'Switching to idle chat-b must clear Thinking Pulse immediately');
+  assert.equal(playedClips.length, 0, 'Switching away from a busy chat to an idle chat must NOT play task-complete');
+
+  // Switch from idle chat-b into chat-c that already has a visible approval button
+  mockNowMs += 2000;
+  currentPathname = '/c/chat-c';
+  currentCascadeId = 'chat-c';
+  isApprovalDom = true;
+  if (mutationCallback) mutationCallback([{ type: 'childList', target: convViewEl, addedNodes: [approveBtnEl], removedNodes: [] }]);
+  await flushTimers();
+
+  assert.equal(playedClips.length, 0, 'Switching into a chat that already has an approval prompt must NOT play approval chime');
+
+  // Switch projects (/?project=p1 -> /?project=p2) while synthetic clicks fire
+  mockNowMs += 2000;
+  isApprovalDom = false;
+  currentPathname = '/';
+  currentSearch = '?project=p2';
+  currentCascadeId = '';
+  const fakeRow = makeNoopEl({
+    tagName: 'A',
+    closest(sel) {
+      if (sel.includes('conversation-row-sidebar') || sel.includes('a[href')) return fakeRow;
+      return null;
+    },
+  });
+  for (const fn of docListeners.get('click') || []) {
+    fn({ isTrusted: false, target: fakeRow }); // synthetic click MUST be ignored
+  }
+  await flushTimers();
+  assert.equal(playedClips.length, 0, 'Synthetic programmatic click (isTrusted: false) must never play tap audio');
+
+  // Trusted click on the same row plays astral-tap ONCE
+  for (const fn of docListeners.get('click') || []) {
+    fn({ isTrusted: true, target: fakeRow });
+  }
+  await flushTimers();
+  assert.deepEqual(playedClips, [tagForClip('astral-tap')], 'Trusted click plays astral-tap once');
+
+  // Genuine completion in the SAME conversation after settle window STILL plays task-complete once
+  mockNowMs += 2000;
+  currentPathname = '/c/chat-d';
+  currentSearch = '';
+  currentCascadeId = 'chat-d';
+  isBusyDom = true;
+  for (const fn of navListeners.get('currententrychange') || []) fn({});
+  await flushTimers();
+  assert.equal(rootAttrs.get('data-ag-agent-busy'), '1');
+
+  mockNowMs += 2500; // > CONVERSATION_SWITCH_SETTLE_MS (1100) and > MIN_BUSY_FOR_CHIME_MS (1500)
+  isBusyDom = false;
+  if (mutationCallback) mutationCallback([{ type: 'childList', target: convViewEl, addedNodes: [], removedNodes: [cancelBtnEl] }]);
+  await flushTimers();
+  assert.equal(
+    playedClips.filter((c) => c === tagForClip('task-complete')).length,
+    1,
+    'Genuine busy->idle completion in the same conversation must still play task-complete once'
+  );
+
+  // Toggling Zen or effortSlider: false must NOT tear down native chime suppressor
+  sandbox.window.__agAtelier.setZen(true, { silent: true });
+  sandbox.window.__agAtelier.setZen(false, { silent: true });
+  sandbox.window.__agAtelier.applyConfig({ effortSlider: false });
+  assert.notEqual(
+    MockMediaEl.prototype.play,
+    origMediaPlay,
+    'Native chime suppressor must stay installed across Zen / effortSlider toggles until destroy()'
+  );
+
+  // destroy() restores native chime suppressor and removes navigation listeners cleanly
+  sandbox.window.__agAtelier.destroy();
+  assert.equal(MockMediaEl.prototype.play, origMediaPlay);
+  assert.equal((navListeners.get('currententrychange') || new Set()).size, 0, 'destroy() must unregister navigation listener');
+  assert.equal((winListeners.get('popstate') || new Set()).size, 0, 'destroy() must unregister popstate listener');
+  assert.equal((winListeners.get('hashchange') || new Set()).size, 0, 'destroy() must unregister hashchange listener');
+});

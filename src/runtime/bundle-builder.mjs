@@ -523,6 +523,9 @@ ${compiledModules}
   let agentBusySince = 0;
   let agentAwaitingApproval = false;
   let agentCheckTimer = 0;
+  let activeConversationKey = '';
+  let lastConversationViewEl = null;
+  let conversationSwitchUntil = 0;
   let resolvedEffortLevel = currentConfig.effortLevel || 'high';
 
   let soundController = createSoundEngine({
@@ -564,7 +567,10 @@ ${compiledModules}
   const ROUTINE_RECONCILE_MS = 140;
   const AGENT_STATE_DEBOUNCE_MS = 180;
   const MIN_BUSY_FOR_CHIME_MS = 1500;
+  const CONVERSATION_SWITCH_SETTLE_MS = 1100;
   const ZEN_TOAST_DURATION_MS = 1800;
+  const CONVERSATION_NAV_SELECTOR =
+    '[data-testid="conversation-row-sidebar"], [data-testid="conversation-item"], [data-testid="sidebar-conversation-item"], [data-testid="new-conversation-button"], [data-testid="new-chat-button"], [data-testid="project-header"], [data-testid="plugins-button"], [data-testid="automations-button"], a[href^="/c/"], a[href="/"], a[href^="/?project="], a[href^="/customizations"], a[href^="/settings"]';
   const ATELIER_OWNED_SELECTOR =
     '[data-ag-atelier-owned="1"], .at-popover, .at-settings-root, .at-effort-section, .at-ascii-layer, .at-ascii-scrim, .at-effort-backdrop, .at-zen-toast, .at-live-settings-slot';
   const MODEL_PANEL_HINT_SELECTOR =
@@ -982,8 +988,7 @@ ${compiledModules}
   function reconcileModelSelectorPanel() {
     if (!currentConfig.effortSlider) {
       if (effortSliderController) {
-        teardownNativeChimeSuppressor();
-    teardownEffortSlider(false);
+        teardownEffortSlider(false);
       }
       return;
     }
@@ -1252,8 +1257,7 @@ ${compiledModules}
         try { settingsPopoverController.close(); } catch {}
       }
       if (effortSliderController) {
-        teardownNativeChimeSuppressor();
-    teardownEffortSlider(false);
+        teardownEffortSlider(false);
       }
       hideNodeForZen(asciiLayerEl);
       hideNodeForZen(asciiScrimEl);
@@ -1510,6 +1514,72 @@ ${compiledModules}
     wrappedMediaPlay = null;
   }
 
+  function getActiveConversationContext() {
+    let convViewEl = null;
+    let domId = '';
+    try {
+      convViewEl = queryHost(document, 'conversationView');
+      if (convViewEl && typeof convViewEl.getAttribute === 'function') {
+        domId = (
+          convViewEl.getAttribute('data-cascade-id') ||
+          convViewEl.getAttribute('data-conversation-id') ||
+          convViewEl.getAttribute('data-chat-drop-id') ||
+          convViewEl.getAttribute('data-thread-id') ||
+          ''
+        ).trim();
+      }
+    } catch {}
+
+    let routeKey = '';
+    try {
+      if (typeof window !== 'undefined' && window.location) {
+        const pathname = typeof window.location.pathname === 'string' ? window.location.pathname : '';
+        const search = typeof window.location.search === 'string' ? window.location.search : '';
+        const hash = typeof window.location.hash === 'string' ? window.location.hash : '';
+        routeKey = pathname + search + (pathname === '/' || !pathname ? hash : '');
+      }
+    } catch {}
+
+    if (domId) {
+      return { key: routeKey ? routeKey + '|' + domId : domId, convViewEl };
+    }
+    if (routeKey) {
+      return { key: routeKey, convViewEl };
+    }
+
+    try {
+      const selectedRow = document.querySelector(
+        '[data-testid="conversation-row-sidebar"][data-selected="true"], [data-testid="conversation-row-sidebar"][aria-current="page"], .at-nav-item.is-active'
+      );
+      if (selectedRow) {
+        const rowKey = (
+          selectedRow.getAttribute('data-cascade-id') ||
+          selectedRow.getAttribute('data-conversation-id') ||
+          selectedRow.textContent ||
+          ''
+        ).trim();
+        if (rowKey) {
+          return { key: 'row:' + rowKey, convViewEl };
+        }
+      }
+    } catch {}
+
+    return { key: '', convViewEl };
+  }
+
+  function markConversationSwitch() {
+    if (destroyed) return;
+    const now = Date.now();
+    conversationSwitchUntil = Math.max(conversationSwitchUntil, now + CONVERSATION_SWITCH_SETTLE_MS);
+    agentBusySince = 0;
+  }
+
+  function handleConversationNavigation() {
+    if (destroyed) return;
+    markConversationSwitch();
+    scheduleAgentStateCheck();
+  }
+
   function evaluateAgentLifecycleState() {
     if (destroyed || typeof detectAgentDomState !== 'function') return;
 
@@ -1523,9 +1593,14 @@ ${compiledModules}
     const nextBusy = Boolean(nextState.busy);
     const nextApproval = Boolean(nextState.awaitingApproval);
     const now = Date.now();
+    const convCtx = getActiveConversationContext();
+    const nextConvKey = convCtx.key;
+    const nextConvViewEl = convCtx.convViewEl;
 
     if (!hasInitializedAgentState) {
       hasInitializedAgentState = true;
+      activeConversationKey = nextConvKey;
+      lastConversationViewEl = nextConvViewEl;
       agentBusy = nextBusy;
       agentBusySince = nextBusy ? now : 0;
       agentAwaitingApproval = nextApproval;
@@ -1533,16 +1608,38 @@ ${compiledModules}
       return;
     }
 
+    const convKeyChanged = nextConvKey !== activeConversationKey;
+    const convViewSwapped = Boolean(
+      lastConversationViewEl &&
+      nextConvViewEl &&
+      nextConvViewEl !== lastConversationViewEl
+    );
+    const conversationChanged = convKeyChanged || convViewSwapped;
+
+    if (conversationChanged) {
+      activeConversationKey = nextConvKey;
+      lastConversationViewEl = nextConvViewEl;
+      conversationSwitchUntil = Math.max(conversationSwitchUntil, now + CONVERSATION_SWITCH_SETTLE_MS);
+    } else if (nextConvViewEl) {
+      lastConversationViewEl = nextConvViewEl;
+    }
+
+    const inSwitchSettle = conversationChanged || now < conversationSwitchUntil;
     const prevBusy = agentBusy;
     const prevApproval = agentAwaitingApproval;
-
-    if (!prevBusy && nextBusy) {
-      agentBusySince = now;
-    }
 
     agentBusy = nextBusy;
     agentAwaitingApproval = nextApproval;
     syncThinkingPulseAttr();
+
+    if (inSwitchSettle) {
+      agentBusySince = nextBusy ? now : 0;
+      return;
+    }
+
+    if (!prevBusy && nextBusy) {
+      agentBusySince = now;
+    }
 
     if (!zenHidden && soundController) {
       if (prevBusy && !nextBusy) {
@@ -1738,8 +1835,7 @@ ${compiledModules}
 
     if (zenHidden) {
       if (effortSliderController) {
-        teardownNativeChimeSuppressor();
-    teardownEffortSlider(false);
+        teardownEffortSlider(false);
       }
     } else if (!currentConfig.effortSlider) {
       teardownEffortSlider();
@@ -1815,6 +1911,9 @@ ${compiledModules}
     agentBusy = false;
     agentBusySince = 0;
     agentAwaitingApproval = false;
+    activeConversationKey = '';
+    lastConversationViewEl = null;
+    conversationSwitchUntil = 0;
     cachedStyleEl = null;
     cachedSettingsRootEl = null;
     cachedBadgeEl = null;
@@ -1831,6 +1930,13 @@ ${compiledModules}
     document.removeEventListener('keydown', handleAtelierShortcutKeydown, true);
     document.removeEventListener('keydown', handleAudioKeydown, true);
     document.removeEventListener('click', handleGlobalAstralClick, true);
+    window.removeEventListener('popstate', handleConversationNavigation);
+    window.removeEventListener('hashchange', handleConversationNavigation);
+    if (window.navigation && typeof window.navigation.removeEventListener === 'function') {
+      try {
+        window.navigation.removeEventListener('currententrychange', handleConversationNavigation);
+      } catch {}
+    }
 
     teardownNativeChimeSuppressor();
     teardownEffortSlider(false);
@@ -1970,6 +2076,7 @@ ${compiledModules}
 
   function handleAudioKeydown(ev) {
     if (destroyed || zenHidden || !soundController) return;
+    if (ev && ev.isTrusted === false) return;
     soundController.unlock();
     if (
       ev.key === 'Enter' &&
@@ -1992,10 +2099,24 @@ ${compiledModules}
 
   function handleGlobalAstralClick(ev) {
     if (destroyed || zenHidden || !soundController) return;
+    if (ev && ev.isTrusted === false) return;
     const target = ev.target;
     if (!target || target.nodeType !== 1 || typeof target.closest !== 'function') return;
     // Atelier's own popover & effort slider emit bespoke musical cues directly
     if (target.closest('.at-settings-root, .at-popover, .at-effort-section')) return;
+
+    const navTarget = target.closest(CONVERSATION_NAV_SELECTOR);
+    if (
+      navTarget &&
+      !target.closest('[data-testid="conversation-kebab"], [data-testid="conversation-archive-button"], [aria-haspopup="menu"], [aria-haspopup="listbox"]')
+    ) {
+      const isAlreadySelectedRow =
+        navTarget.getAttribute('data-selected') === 'true' ||
+        navTarget.getAttribute('aria-current') === 'page';
+      if (!isAlreadySelectedRow) {
+        markConversationSwitch();
+      }
+    }
 
     const sendBtn = target.closest(
       '[data-testid="send-button"], [data-testid="composer-send-button"], .at-send-btn, button[aria-label*="Send" i], button[title*="Send" i]'
@@ -2035,6 +2156,13 @@ ${compiledModules}
   document.addEventListener('keydown', handleAudioKeydown, true);
   document.addEventListener('click', handleGlobalAstralClick, true);
   document.addEventListener('visibilitychange', handleVisibilityChange);
+  window.addEventListener('popstate', handleConversationNavigation);
+  window.addEventListener('hashchange', handleConversationNavigation);
+  if (window.navigation && typeof window.navigation.addEventListener === 'function') {
+    try {
+      window.navigation.addEventListener('currententrychange', handleConversationNavigation);
+    } catch {}
+  }
 
   ensureStylesheet();
   applyRootAttributes();

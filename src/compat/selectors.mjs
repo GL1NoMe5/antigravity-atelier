@@ -15,8 +15,8 @@ export const AGENT_LIFECYCLE_SELECTORS = Object.freeze({
     '[data-testid="stop-button"]',
     '[data-testid="stop-generating-button"]',
     '[data-testid="cancel-button"]',
-    'button[aria-label*="Stop" i]:not([data-testid="subagent-stop"]):not([aria-label*="Subagent" i])',
-    'button[title*="Stop" i]:not([data-testid="subagent-stop"]):not([title*="Subagent" i])'
+    'button[aria-label*="Stop" i]:not([data-testid="subagent-stop"]):not([data-testid="side-question-tab-stop"]):not([aria-label*="Subagent" i]):not([aria-label*="Side Question" i])',
+    'button[title*="Stop" i]:not([data-testid="subagent-stop"]):not([data-testid="side-question-tab-stop"]):not([title*="Subagent" i]):not([title*="Side Question" i])'
   ]),
   workingIndicator: Object.freeze([
     '[data-testid="working-indicator"]',
@@ -506,10 +506,18 @@ const APPROVAL_NOISE_LABEL_RE = /\b(?:selector|preset|settings?)\b/i;
 
 function isStopButtonCandidate(el) {
   const testid = readAttr(el, 'data-testid').toLowerCase();
-  if (testid === 'subagent-stop') return false;
+  if (testid === 'subagent-stop' || testid === 'side-question-tab-stop') return false;
   const label = `${readAttr(el, 'aria-label')} ${readAttr(el, 'title')}`;
-  if (/\bsubagent\b/i.test(label)) return false;
-  if (typeof el.closest === 'function' && el.closest('[data-testid="subagent-node"]')) return false;
+  if (/\b(?:subagent|side\s*question)\b/i.test(label)) return false;
+  if (typeof el.closest === 'function') {
+    if (el.closest('[data-testid="subagent-node"]')) return false;
+    if (
+      el.closest('[data-testid="agent-response"]') &&
+      !el.closest('[data-testid="agent-input-box"], [data-testid="composer-box"]')
+    ) {
+      return false;
+    }
+  }
   return true;
 }
 

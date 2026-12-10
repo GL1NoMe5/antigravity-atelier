@@ -143,6 +143,9 @@ export function createSoundEngine(options = {}) {
   const activeOneShots = new Set();
 
   let lastTapAt = 0;
+  let lastOpenAt = 0;
+  let lastCloseAt = 0;
+  let lastToggleAt = 0;
   let lastTickAt = 0;
   let lastScrubAt = 0;
   let lastSendAt = 0;
@@ -584,7 +587,7 @@ export function createSoundEngine(options = {}) {
     playTap() {
       if (profile !== 'full') return;
       const nowMs = Date.now();
-      if (nowMs - lastTapAt < 45) return;
+      if (nowMs - lastTapAt < 130) return;
       lastTapAt = nowMs;
       const jitter = 0.965 + Math.random() * 0.07;
       playClip('astral-tap', { gain: 0.34, rate: jitter });
@@ -592,16 +595,25 @@ export function createSoundEngine(options = {}) {
 
     playOpen() {
       if (profile !== 'full') return;
+      const nowMs = Date.now();
+      if (nowMs - lastOpenAt < 140) return;
+      lastOpenAt = nowMs;
       playClip('astral-open', { gain: 0.56, rate: 1.0 });
     },
 
     playClose() {
       if (profile !== 'full') return;
+      const nowMs = Date.now();
+      if (nowMs - lastCloseAt < 140) return;
+      lastCloseAt = nowMs;
       playClip('astral-close', { gain: 0.48, rate: 1.0 });
     },
 
     playToggle(isOn) {
       if (profile !== 'full') return;
+      const nowMs = Date.now();
+      if (nowMs - lastToggleAt < 90) return;
+      lastToggleAt = nowMs;
       if (isOn) {
         playClip('astral-toggle-on', { gain: 0.52, rate: 1.0 });
       } else {
