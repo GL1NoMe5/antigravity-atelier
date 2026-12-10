@@ -14,7 +14,8 @@ const SCENE_CARDS = Object.freeze([
   { id: 'underwater', label: 'Underwater', fullLabel: 'Underwater' },
   { id: 'beach', label: 'Beach', fullLabel: 'Beach' },
   { id: 'milkyway', label: 'Milky Way', fullLabel: 'Milky Way' },
-  { id: 'dragon', label: 'Jade Dragon', fullLabel: 'Jade Dragon' }
+  { id: 'dragon', label: 'Jade Dragon', fullLabel: 'Jade Dragon' },
+  { id: 'kyoto', label: 'Kyoto Rain', fullLabel: 'Kyoto Rain' }
 ]);
 
 const SOUND_MODES = Object.freeze([
@@ -2223,6 +2224,388 @@ function drawDragonDynamic(ctx, w, h, t) {
   drawDragonMistRibbon(ctx, w * 0.50 - mistDrift * 0.45, h * 0.99, 98, 17, 0.84);
 }
 
+/* ---------- Scene 5: Kyoto Rain (Warm Nocturnal Sanctuary, Pagoda, Shoji & Lanterns) ---------- */
+
+const KYOTO_RAIN_STREAKS = Object.freeze([
+  [18, 0.12, 16, 1.05, 0.42], [38, 0.48, 22, 1.35, 0.58], [56, 0.82, 14, 0.92, 0.40],
+  [74, 0.26, 20, 1.25, 0.52], [94, 0.64, 15, 0.96, 0.36], [112, 0.08, 18, 1.15, 0.42],
+  [132, 0.54, 16, 1.02, 0.44], [150, 0.90, 22, 1.38, 0.60], [168, 0.34, 18, 1.20, 0.56],
+  [188, 0.72, 15, 0.98, 0.48], [206, 0.18, 20, 1.28, 0.52], [26, 0.62, 13, 0.88, 0.34],
+  [64, 0.44, 17, 1.18, 0.50], [104, 0.78, 13, 0.90, 0.34], [142, 0.22, 19, 1.22, 0.48],
+  [178, 0.58, 16, 1.08, 0.54]
+]);
+
+function drawKyotoCurvedRoof(ctx, cx, y, halfW, ridgeH, lift, fillStyle, rimStyle) {
+  ctx.beginPath();
+  ctx.moveTo(cx - halfW, y - lift);
+  ctx.quadraticCurveTo(cx - halfW * 0.45, y - ridgeH * 0.42, cx, y - ridgeH);
+  ctx.quadraticCurveTo(cx + halfW * 0.45, y - ridgeH * 0.42, cx + halfW, y - lift);
+  ctx.quadraticCurveTo(cx + halfW * 0.55, y + 3.2, cx, y + 2.2);
+  ctx.quadraticCurveTo(cx - halfW * 0.55, y + 3.2, cx - halfW, y - lift);
+  ctx.closePath();
+  ctx.fillStyle = fillStyle;
+  ctx.fill();
+  if (rimStyle) {
+    ctx.strokeStyle = rimStyle;
+    ctx.lineWidth = 0.85;
+    ctx.stroke();
+  }
+}
+
+function drawKyotoShoji(ctx, x, y, w, h, cols, rows) {
+  const glow = ctx.createRadialGradient(x + w * 0.5, y + h * 0.58, 1, x + w * 0.5, y + h * 0.52, Math.max(w, h) * 0.75);
+  glow.addColorStop(0, '#FFE09E');
+  glow.addColorStop(0.55, '#E99B45');
+  glow.addColorStop(1, '#AE4D20');
+  ctx.fillStyle = glow;
+  ctx.fillRect(x, y, w, h);
+
+  ctx.strokeStyle = '#1D130F';
+  ctx.lineWidth = 1.0;
+  for (let c = 1; c < cols; c += 1) {
+    const lx = x + (w * c) / cols;
+    ctx.beginPath();
+    ctx.moveTo(lx, y);
+    ctx.lineTo(lx, y + h);
+    ctx.stroke();
+  }
+  for (let r = 1; r < rows; r += 1) {
+    const ly = y + (h * r) / rows;
+    ctx.beginPath();
+    ctx.moveTo(x, ly);
+    ctx.lineTo(x + w, ly);
+    ctx.stroke();
+  }
+  ctx.lineWidth = 1.4;
+  ctx.strokeRect(x, y, w, h);
+}
+
+function drawKyotoStatic(ctx, w, h) {
+  const horizonY = h * 0.61;
+
+  // Nocturnal rain-washed indigo-plum-to-amber Kyoto sky
+  const sky = ctx.createLinearGradient(0, 0, 0, horizonY);
+  sky.addColorStop(0, '#090A14');
+  sky.addColorStop(0.52, '#1A1621');
+  sky.addColorStop(1, '#3A231B');
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, w, horizonY + 1);
+
+  // Soft veiled moonlit rain-cloud break
+  const moonGlow = ctx.createRadialGradient(w * 0.58, h * 0.20, 2, w * 0.58, h * 0.20, 44);
+  moonGlow.addColorStop(0, 'rgba(226, 224, 212, 0.28)');
+  moonGlow.addColorStop(0.45, 'rgba(156, 158, 186, 0.10)');
+  moonGlow.addColorStop(1, 'rgba(20, 18, 28, 0)');
+  ctx.fillStyle = moonGlow;
+  ctx.fillRect(0, 0, w, horizonY);
+
+  // Layered misty Higashiyama ridges
+  ctx.fillStyle = '#191620';
+  ctx.beginPath();
+  ctx.moveTo(0, horizonY);
+  ctx.quadraticCurveTo(w * 0.28, h * 0.34, w * 0.50, h * 0.44);
+  ctx.quadraticCurveTo(w * 0.76, h * 0.36, w, h * 0.47);
+  ctx.lineTo(w, horizonY);
+  ctx.closePath();
+  ctx.fill();
+
+  // Golden temple-hill mist halo behind the central Yasaka Pagoda
+  const pagHalo = ctx.createRadialGradient(w * 0.49, horizonY - 18, 2, w * 0.49, horizonY - 18, 42);
+  pagHalo.addColorStop(0, 'rgba(232, 134, 68, 0.34)');
+  pagHalo.addColorStop(1, 'rgba(54, 30, 22, 0)');
+  ctx.fillStyle = pagHalo;
+  ctx.fillRect(w * 0.25, h * 0.14, w * 0.50, horizonY - h * 0.14);
+
+  // Distant 5-tiered Yasaka Kyoto Pagoda centered down the alley corridor
+  const pagX = w * 0.49;
+  const pagBaseY = horizonY - 2;
+  for (let tier = 0; tier < 5; tier += 1) {
+    const ty = pagBaseY - 7 - tier * 8.4;
+    const hw = 16.5 - tier * 2.0;
+    ctx.fillStyle = '#181214';
+    ctx.fillRect(pagX - hw * 0.52, ty - 5.5, hw * 1.04, 7.5);
+    ctx.fillStyle = 'rgba(218, 196, 174, 0.45)';
+    ctx.fillRect(pagX - hw * 0.48, ty - 4.8, hw * 0.96, 1.2);
+    ctx.fillStyle = 'rgba(248, 180, 90, 0.78)';
+    ctx.fillRect(pagX - 1.3, ty - 3.0, 2.6, 2.8);
+    drawKyotoCurvedRoof(ctx, pagX, ty - 4.6, hw, 4.4, 2.3, '#231919', 'rgba(220, 162, 108, 0.26)');
+  }
+  ctx.strokeStyle = '#382B28';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(pagX, pagBaseY - 49);
+  ctx.lineTo(pagX, pagBaseY - 62);
+  ctx.stroke();
+
+  // Overhead sagging utility wires slung across the rainy night sky
+  ctx.strokeStyle = 'rgba(18, 14, 20, 0.80)';
+  ctx.lineWidth = 0.8;
+  for (let k = 0; k < 3; k += 1) {
+    const wy = h * (0.14 + k * 0.08);
+    ctx.beginPath();
+    ctx.moveTo(w * 0.20, wy);
+    ctx.quadraticCurveTo(w * 0.50, wy + 12 - k * 2, w * 0.80, wy + (k % 2 === 0 ? 3 : -2));
+    ctx.stroke();
+  }
+
+  // Receding perspective left & right machiya alley facades
+  ctx.fillStyle = '#15100F';
+  ctx.beginPath();
+  ctx.moveTo(0, h * 0.14);
+  ctx.lineTo(w * 0.34, h * 0.34);
+  ctx.lineTo(w * 0.34, horizonY);
+  ctx.lineTo(0, horizonY);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.moveTo(w, h * 0.16);
+  ctx.lineTo(w * 0.66, h * 0.34);
+  ctx.lineTo(w * 0.66, horizonY);
+  ctx.lineTo(w, horizonY);
+  ctx.closePath();
+  ctx.fill();
+
+  // Warm shoji shopfronts & upstairs windows on both alley sides
+  drawKyotoShoji(ctx, w * 0.03, h * 0.43, w * 0.22, h * 0.17, 4, 3);
+  drawKyotoShoji(ctx, w * 0.03, h * 0.23, w * 0.18, h * 0.11, 3, 2);
+  drawKyotoShoji(ctx, w * 0.74, h * 0.43, w * 0.23, h * 0.17, 4, 3);
+  drawKyotoShoji(ctx, w * 0.78, h * 0.25, w * 0.18, h * 0.10, 3, 2);
+
+  // Swaying indigo noren curtain on left foreground doorway
+  ctx.fillStyle = '#1B283C';
+  for (let flap = 0; flap < 3; flap += 1) {
+    ctx.fillRect(w * 0.05 + flap * 14, h * 0.43, 12, 10);
+  }
+
+  // Projecting sloped perspective kawara eaves
+  ctx.fillStyle = '#241A19';
+  ctx.beginPath();
+  ctx.moveTo(0, h * 0.38);
+  ctx.lineTo(w * 0.35, h * 0.44);
+  ctx.lineTo(w * 0.33, h * 0.47);
+  ctx.lineTo(0, h * 0.43);
+  ctx.closePath();
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(w, h * 0.39);
+  ctx.lineTo(w * 0.65, h * 0.44);
+  ctx.lineTo(w * 0.67, h * 0.47);
+  ctx.lineTo(w, h * 0.44);
+  ctx.closePath();
+  ctx.fill();
+
+  // Restrained vertical Japanese neon blade signs (Sakura-rose left, Electric Cyan right)
+  const roseHalo = ctx.createRadialGradient(w * 0.29, h * 0.33, 2, w * 0.29, h * 0.33, 24);
+  roseHalo.addColorStop(0, 'rgba(248, 68, 134, 0.52)');
+  roseHalo.addColorStop(1, 'rgba(248, 68, 134, 0)');
+  ctx.fillStyle = roseHalo;
+  ctx.fillRect(w * 0.16, h * 0.16, 56, 52);
+
+  ctx.fillStyle = '#160C12';
+  ctx.fillRect(w * 0.27, h * 0.23, 8.5, 22);
+  ctx.strokeStyle = '#FF4D8A';
+  ctx.lineWidth = 1.3;
+  ctx.strokeRect(w * 0.27 + 0.8, h * 0.23 + 0.8, 6.9, 20.4);
+  ctx.fillStyle = '#FFD0E2';
+  ctx.fillRect(w * 0.27 + 3.0, h * 0.23 + 4.5, 2.5, 3);
+  ctx.fillRect(w * 0.27 + 3.0, h * 0.23 + 10, 2.5, 3);
+  ctx.fillRect(w * 0.27 + 3.0, h * 0.23 + 15.5, 2.5, 3);
+
+  const cyanHalo = ctx.createRadialGradient(w * 0.70, h * 0.35, 2, w * 0.70, h * 0.35, 22);
+  cyanHalo.addColorStop(0, 'rgba(42, 228, 242, 0.48)');
+  cyanHalo.addColorStop(1, 'rgba(42, 228, 242, 0)');
+  ctx.fillStyle = cyanHalo;
+  ctx.fillRect(w * 0.58, h * 0.18, 54, 50);
+
+  ctx.fillStyle = '#0A1519';
+  ctx.fillRect(w * 0.68, h * 0.26, 7.8, 19);
+  ctx.strokeStyle = '#2CE6F2';
+  ctx.lineWidth = 1.25;
+  ctx.strokeRect(w * 0.68 + 0.8, h * 0.26 + 0.8, 6.2, 17.4);
+  ctx.fillStyle = '#C8FAFF';
+  ctx.fillRect(w * 0.68 + 2.7, h * 0.26 + 4, 2.4, 2.5);
+  ctx.fillRect(w * 0.68 + 2.7, h * 0.26 + 9, 2.4, 2.5);
+  ctx.fillRect(w * 0.68 + 2.7, h * 0.26 + 13.5, 2.4, 2.5);
+
+  // Rain-slicked perspective flagstone alley floor
+  const ground = ctx.createLinearGradient(0, horizonY, 0, h);
+  ground.addColorStop(0, '#1B1415');
+  ground.addColorStop(0.45, '#140F11');
+  ground.addColorStop(1, '#0D0A0B');
+  ctx.fillStyle = ground;
+  ctx.fillRect(0, horizonY, w, h - horizonY);
+
+  // Perspective alley walkway curb lines converging to center vanishing point
+  ctx.strokeStyle = 'rgba(255, 214, 174, 0.10)';
+  ctx.lineWidth = 0.8;
+  ctx.beginPath();
+  ctx.moveTo(w * 0.42, horizonY);
+  ctx.lineTo(w * 0.16, h);
+  ctx.moveTo(w * 0.58, horizonY);
+  ctx.lineTo(w * 0.84, h);
+  ctx.stroke();
+
+  ctx.strokeStyle = 'rgba(6, 4, 5, 0.55)';
+  for (let row = 1; row <= 5; row += 1) {
+    const ry = horizonY + Math.pow(row / 5, 1.72) * (h - horizonY);
+    ctx.beginPath();
+    ctx.moveTo(0, ry);
+    ctx.lineTo(w, ry);
+    ctx.stroke();
+  }
+
+  // Upper-right Momiji crimson maple corner accent + upper-left cedar eave
+  ctx.fillStyle = '#0D0908';
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(w * 0.24, 0);
+  ctx.lineTo(0, h * 0.13);
+  ctx.closePath();
+  ctx.fill();
+}
+
+function drawKyotoDynamic(ctx, w, h, t) {
+  const horizonY = h * 0.61;
+  const lanterns = [
+    [w * 0.26, h * 0.45, 4.0, 6.8, 0.4],
+    [w * 0.35, h * 0.47, 2.8, 4.8, 1.9],
+    [w * 0.74, h * 0.45, 4.0, 6.8, 3.2],
+    [w * 0.65, h * 0.47, 2.8, 4.8, 4.7]
+  ];
+
+  // Shimmering vertical amber + subtle sakura-rose & electric-cyan neon reflections on wet flagstones
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, horizonY, w, h - horizonY);
+  ctx.clip();
+
+  const roseFlick = 0.90 + 0.10 * Math.sin(t * 2.4);
+  const roseRef = ctx.createLinearGradient(0, horizonY, 0, h);
+  roseRef.addColorStop(0, `rgba(248, 66, 132, ${(0.38 * roseFlick).toFixed(3)})`);
+  roseRef.addColorStop(0.65, `rgba(210, 42, 108, ${(0.18 * roseFlick).toFixed(3)})`);
+  roseRef.addColorStop(1, 'rgba(180, 32, 92, 0)');
+  ctx.fillStyle = roseRef;
+  ctx.beginPath();
+  ctx.moveTo(w * 0.26, horizonY);
+  ctx.lineTo(w * 0.34, horizonY);
+  ctx.lineTo(w * 0.27, h);
+  ctx.lineTo(w * 0.11, h);
+  ctx.closePath();
+  ctx.fill();
+
+  const cyanFlick = 0.90 + 0.10 * Math.cos(t * 2.1);
+  const cyanRef = ctx.createLinearGradient(0, horizonY, 0, h);
+  cyanRef.addColorStop(0, `rgba(40, 224, 240, ${(0.36 * cyanFlick).toFixed(3)})`);
+  cyanRef.addColorStop(0.65, `rgba(24, 168, 192, ${(0.16 * cyanFlick).toFixed(3)})`);
+  cyanRef.addColorStop(1, 'rgba(16, 120, 148, 0)');
+  ctx.fillStyle = cyanRef;
+  ctx.beginPath();
+  ctx.moveTo(w * 0.66, horizonY);
+  ctx.lineTo(w * 0.74, horizonY);
+  ctx.lineTo(w * 0.88, h);
+  ctx.lineTo(w * 0.72, h);
+  ctx.closePath();
+  ctx.fill();
+
+  for (let i = 0; i < lanterns.length; i += 1) {
+    const [lx, , rx, , phase] = lanterns[i];
+    const sway = Math.sin(t * 0.9 + phase) * 1.2;
+    const flick = 0.86 + 0.14 * Math.sin(t * 3.1 + phase * 2.0);
+    const refGrad = ctx.createLinearGradient(0, horizonY, 0, h);
+    refGrad.addColorStop(0, `rgba(250, 168, 76, ${(0.42 * flick).toFixed(3)})`);
+    refGrad.addColorStop(0.55, `rgba(222, 114, 46, ${(0.22 * flick).toFixed(3)})`);
+    refGrad.addColorStop(1, 'rgba(180, 78, 30, 0)');
+    ctx.fillStyle = refGrad;
+    ctx.beginPath();
+    ctx.moveTo(lx + sway - rx * 1.1, horizonY);
+    ctx.lineTo(lx + sway + rx * 1.1, horizonY);
+    ctx.lineTo(lx + sway + rx * 2.8, h);
+    ctx.lineTo(lx + sway - rx * 2.8, h);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Expanding concentric raindrop ripples catching amber, rose & cyan glints
+  for (let r = 0; r < 5; r += 1) {
+    const life = (t * (0.45 + r * 0.08) + r * 0.23) % 1;
+    const rx = (0.16 + ((r * 0.19 + Math.floor(t * 0.45 + r * 0.23) * 0.17) % 0.68)) * w;
+    const ry = horizonY + 8 + ((r * 10) % 34);
+    const rad = 2.5 + life * 12.5;
+    const alpha = (1 - life) * Math.min(1, life * 6) * 0.46;
+    ctx.strokeStyle = rx < w * 0.38
+      ? `rgba(255, 134, 178, ${alpha.toFixed(3)})`
+      : rx > w * 0.62
+        ? `rgba(116, 236, 246, ${alpha.toFixed(3)})`
+        : `rgba(248, 198, 132, ${alpha.toFixed(3)})`;
+    ctx.lineWidth = 0.85;
+    ctx.beginPath();
+    ctx.ellipse(rx, ry, rad, rad * 0.34, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // Four receding swaying Kyoto paper lanterns (chochin) + volumetric warm halos
+  for (let i = 0; i < lanterns.length; i += 1) {
+    const [ax, ay, rx, ry, phase] = lanterns[i];
+    const sway = Math.sin(t * 0.9 + phase) * 1.3;
+    const flick = 0.93 + 0.07 * Math.sin(t * 3.2 + phase * 1.9);
+    const cx = ax + sway;
+    const cy = ay + ry + 2.5;
+
+    const halo = ctx.createRadialGradient(cx, cy, 1, cx, cy, ry * 4.2);
+    halo.addColorStop(0, `rgba(255, 184, 92, ${(0.34 * flick).toFixed(3)})`);
+    halo.addColorStop(0.45, `rgba(226, 108, 44, ${(0.13 * flick).toFixed(3)})`);
+    halo.addColorStop(1, 'rgba(200, 84, 30, 0)');
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(cx, cy, ry * 4.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = '#18110E';
+    ctx.lineWidth = 0.75;
+    ctx.beginPath();
+    ctx.moveTo(ax, ay);
+    ctx.lineTo(cx, cy - ry);
+    ctx.stroke();
+
+    const bodyGrad = ctx.createRadialGradient(cx, cy, 0.5, cx, cy, ry * 1.15);
+    bodyGrad.addColorStop(0, '#FFF0BE');
+    bodyGrad.addColorStop(0.5, '#F59B42');
+    bodyGrad.addColorStop(1, '#C84820');
+    ctx.fillStyle = bodyGrad;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#160F0D';
+    ctx.fillRect(cx - rx * 0.58, cy - ry - 0.7, rx * 1.16, 1.8);
+    ctx.fillRect(cx - rx * 0.52, cy + ry - 1.0, rx * 1.04, 1.6);
+  }
+
+  // Slanted Kyoto rain streaks tinted dynamically near lanterns & subtle neon signs
+  ctx.lineWidth = 0.85;
+  for (let i = 0; i < KYOTO_RAIN_STREAKS.length; i += 1) {
+    const [bx, ySeed, len, speed, alpha] = KYOTO_RAIN_STREAKS[i];
+    const p = (ySeed + t * speed) % 1;
+    const y0 = p * (h + 20) - 16;
+    const x0 = ((bx - p * 24) % w + w) % w;
+    if (Math.hypot(x0 - w * 0.29, y0 - h * 0.34) < 34) {
+      ctx.strokeStyle = `rgba(255, 140, 186, ${(alpha * 0.78).toFixed(3)})`;
+    } else if (Math.hypot(x0 - w * 0.70, y0 - h * 0.36) < 34) {
+      ctx.strokeStyle = `rgba(118, 240, 248, ${(alpha * 0.76).toFixed(3)})`;
+    } else if (Math.hypot(x0 - w * 0.26, y0 - h * 0.52) < 36 || Math.hypot(x0 - w * 0.74, y0 - h * 0.52) < 36) {
+      ctx.strokeStyle = `rgba(255, 206, 134, ${(alpha * 0.80).toFixed(3)})`;
+    } else {
+      ctx.strokeStyle = `rgba(196, 186, 188, ${(alpha * 0.48).toFixed(3)})`;
+    }
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x0 - len * 0.17, y0 + len);
+    ctx.stroke();
+  }
+}
+
 function drawSceneStatic(ctx, sceneId, w, h) {
   if (sceneId === 'underwater') {
     drawUnderwaterStatic(ctx, w, h);
@@ -2230,6 +2613,8 @@ function drawSceneStatic(ctx, sceneId, w, h) {
     drawBeachStatic(ctx, w, h);
   } else if (sceneId === 'dragon') {
     drawDragonStatic(ctx, w, h);
+  } else if (sceneId === 'kyoto') {
+    drawKyotoStatic(ctx, w, h);
   } else {
     drawMilkyWayStatic(ctx, w, h);
   }
@@ -2242,6 +2627,8 @@ function drawSceneDynamic(ctx, sceneId, w, h, timeSec) {
     drawBeachDynamic(ctx, w, h, timeSec);
   } else if (sceneId === 'dragon') {
     drawDragonDynamic(ctx, w, h, timeSec);
+  } else if (sceneId === 'kyoto') {
+    drawKyotoDynamic(ctx, w, h, timeSec);
   } else {
     drawMilkyWayDynamic(ctx, w, h, timeSec);
   }
@@ -2532,9 +2919,6 @@ export function createSettingsPopover({
   opacityRange.addEventListener('input', () => {
     const pct = Number(opacityRange.value);
     syncRangeTrack(opacityRange, pct);
-    if (sound && typeof sound.playSliderTick === 'function') {
-      sound.playSliderTick(pct / 100);
-    }
     commitPatch({ asciiOpacity: Math.min(1, Math.max(0, pct / 100)) });
   });
   const opacityValue = document.createElement('span');
@@ -2625,9 +3009,6 @@ export function createSettingsPopover({
   msgBoxOpacityRange.addEventListener('input', () => {
     const pct = Number(msgBoxOpacityRange.value);
     syncRangeTrack(msgBoxOpacityRange, pct);
-    if (sound && typeof sound.playSliderTick === 'function') {
-      sound.playSliderTick(pct / 100);
-    }
     commitPatch({ messageBoxOpacity: Math.min(1, Math.max(0, pct / 100)) });
   });
   const msgBoxOpacityValue = document.createElement('span');
@@ -2684,9 +3065,6 @@ export function createSettingsPopover({
   spillRange.addEventListener('input', () => {
     const pct = Number(spillRange.value);
     syncRangeTrack(spillRange, pct);
-    if (sound && typeof sound.playSliderTick === 'function') {
-      sound.playSliderTick(pct / 100);
-    }
     commitPatch({ effortSpill: Math.min(1, Math.max(0, pct / 100)) });
   });
   const spillValue = document.createElement('span');
@@ -2799,7 +3177,7 @@ export function createSettingsPopover({
     syncRangeTrack(soundVolRange, pct);
     commitPatch({ soundVolume: Math.min(1, Math.max(0, pct / 100)) });
     if (sound && typeof sound.playSliderTick === 'function') {
-      sound.playSliderTick(pct / 100);
+      sound.playSliderTick(pct / 100, { preview: true });
     }
   });
   const soundVolValue = document.createElement('span');
@@ -3231,18 +3609,12 @@ export function createSettingsPopover({
   }
 
   function handleRequestUninstall() {
-    if (sound && typeof sound.playTap === 'function') {
-      sound.playTap();
-    }
     dangerBtn.hidden = true;
     confirmBox.hidden = false;
     confirmCancelBtn.focus();
   }
 
   function handleCancelUninstall() {
-    if (sound && typeof sound.playClose === 'function') {
-      sound.playClose();
-    }
     resetConfirm();
     dangerBtn.focus();
   }

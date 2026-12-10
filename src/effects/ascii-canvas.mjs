@@ -6,8 +6,8 @@
  * Performance & Stability Architecture:
  *   - Uniform-guarded loop bounds (`int z = min(int(uRes.x), 0)`) prevent ANGLE/D3D11
  *     FXC static loop unrolling on Windows, cutting shader compile time from ~10s to <40ms.
- *   - Uses `KHR_parallel_shader_compile` + staggered idle pre-warming so all 4 worlds
- *     compile off the main thread and switch instantaneously (<16ms, zero UI freeze).
+ *   - Uses `KHR_parallel_shader_compile` + staggered idle pre-warming so all 5 worlds
+ *     compile off the main thread and switch smoothly (<16ms compile, 320ms GPU dissolve).
  *   - Completely static locked 3D camera (zero mouse parallax, zero cursor distortion)
  *     with serene, minimalist ambient world animation (24 FPS active, 0 FPS hidden/off).
  */
@@ -61,6 +61,18 @@ export const SCENE_PALETTES = Object.freeze({
     highlight: '#C9983A',
     swatches: Object.freeze(['#DCEAE5', '#8DB3A8', '#255249', '#16A864', '#D4A548'])
   }),
+  kyoto: Object.freeze({
+    id: 'kyoto',
+    sidebar: '#120E0D',
+    canvas: '#100C0B',
+    card: '#1D1715',
+    raised: '#28201C',
+    accent: '#EAA24E',
+    accent2: '#C87932',
+    text: '#F8EFE4',
+    highlight: '#FFE0A3',
+    swatches: Object.freeze(['#100C0B', '#EAA24E', '#E84D82', '#32D8E0', '#28201C'])
+  }),
   off: Object.freeze({
     id: 'off',
     sidebar: '#0E0E10',
@@ -79,14 +91,15 @@ export function getSceneColors(scene) {
   return SCENE_PALETTES[scene] || SCENE_PALETTES.milkyway;
 }
 
-const VALID_SCENES = new Set(['milkyway', 'underwater', 'beach', 'dragon', 'off']);
-const RENDERABLE_SCENES = Object.freeze(['milkyway', 'underwater', 'beach', 'dragon']);
+const VALID_SCENES = new Set(['milkyway', 'underwater', 'beach', 'dragon', 'kyoto', 'off']);
+const RENDERABLE_SCENES = Object.freeze(['milkyway', 'underwater', 'beach', 'dragon', 'kyoto']);
 const MONO_STACK = '"JetBrains Mono", "Cascadia Mono", "Cascadia Code", Consolas, "Courier New", monospace';
 const MAX_DPR = 1.5;
 const MAX_ATLAS_DPR = 2;
 const RESIZE_DEBOUNCE_MS = 80;
 const ACTIVE_FPS = 24;
 const BLURRED_FPS = 3;
+export const SCENE_CROSSFADE_MS = 320;
 
 // 24-slot clean pure 7-bit ASCII glyph strip:
 //   0..11 : 12-level shaded 3D surface density ramp (' .,:;-=+*#%@')
@@ -115,7 +128,9 @@ const NOOP_CONTROLLER = Object.freeze({
       cols: 0,
       rows: 0,
       parallelCompile: false,
-      targetFps: 0
+      targetFps: 0,
+      crossfading: false,
+      crossfadeDurationMs: SCENE_CROSSFADE_MS
     };
   },
   destroy() {}
@@ -2328,7 +2343,947 @@ void main() {
 `;
 
 /* ==========================================================================
-   PASS 2: CLEAN NORMAL- & DEPTH-AWARE ASCII COMPOSITOR
+   SCENE 5: 3D KYOTO RAIN ALLEYWAY & YASAKA PAGODA (kyoto)
+   True 3D-perspective Pontocho/Ninenzaka rainy night lane with receding
+   2-story machiya townhouses, projecting curved kawara tiled eaves, bold
+   kumiko shoji screens, swaying noren curtains, restrained Japanese neon
+   blade signs (sakura-rose & electric cyan), 8 receding chochin lanterns,
+   overhead power cables, mossy Kasuga stone lantern, swaying bamboo,
+   5-tier Yasaka Pagoda, glistening neon/lantern wet flagstones & rain.
+   ========================================================================== */
+
+const FRAG_KYOTO = GLSL_COMMON + `
+const float ALLEY_W = 2.65;
+
+// Sweeping upturned Kyoto curved roof profile (used for distant Yasaka Pagoda)
+float kyotoRoofMask(vec2 p, vec2 c, float halfW, float ridgeH, float lift, out float tileShade) {
+  float dx = p.x - c.x;
+  float ax = abs(dx);
+  float u = ax / max(halfW, 1e-4);
+  float insideX = step(u, 1.05);
+  float sori = lift * pow(clamp(u, 0.0, 1.05), 2.35);
+  float topY = c.y + ridgeH * (1.0 - smoothstep(0.0, 1.0, u)) + sori * 0.65;
+  float botY = c.y - 0.009 + sori;
+  float m = insideX * smoothstep(botY - 0.0035, botY + 0.0018, p.y) * smoothstep(topY + 0.0035, topY - 0.0025, p.y);
+  float ribs = 0.5 + 0.5 * sin(dx * 190.0);
+  float vert = clamp((p.y - botY) / max(topY - botY, 0.004), 0.0, 1.0);
+  tileShade = mix(0.32, 0.96, ribs) * mix(0.68, 1.18, vert);
+  return m;
+}
+
+// Stylized Japanese vertical neon calligraphy strokes inside a dark-framed projecting kanban sign
+float neonKanjiGlyph(vec2 cellUv, float style) {
+  vec2 q = cellUv - 0.5;
+  float hTop = smoothstep(0.095, 0.035, abs(q.y - 0.25)) * smoothstep(0.36, 0.28, abs(q.x));
+  float hMid = smoothstep(0.090, 0.035, abs(q.y + 0.01)) * smoothstep(0.30, 0.22, abs(q.x));
+  float hBot = smoothstep(0.095, 0.035, abs(q.y + 0.27)) * smoothstep(0.38, 0.30, abs(q.x));
+  float vCtr = smoothstep(0.095, 0.035, abs(q.x)) * smoothstep(0.36, 0.28, abs(q.y));
+  float boxL = smoothstep(0.085, 0.030, abs(abs(q.x) - 0.23)) * smoothstep(0.28, 0.20, abs(q.y));
+  float diag = smoothstep(0.095, 0.035, abs(q.x * 0.85 + q.y * 0.65)) * smoothstep(0.34, 0.24, length(q));
+  float g0 = max(max(hTop, hBot), max(vCtr, hMid));
+  float g1 = max(max(hTop, hBot), max(boxL, hMid));
+  float g2 = max(max(hTop, vCtr), max(diag, hBot * 0.85));
+  return (style < 0.5) ? g0 : ((style < 1.5) ? g1 : g2);
+}
+
+// Evaluates a 3D projecting vertical neon blade sign (tsukidashi kanban)
+vec3 evalNeonBladeSign(vec2 uvL, float signSeed, vec3 neonCol, float t, out float mask, out float densOut) {
+  vec2 inBox = step(vec2(0.0), uvL) * step(uvL, vec2(1.0));
+  mask = inBox.x * inBox.y;
+  if (mask < 0.5) {
+    densOut = 0.0;
+    return vec3(0.0);
+  }
+
+  // Calm atmospheric neon hum (subtle micro-shimmer on deeper sign only, zero harsh strobing)
+  float hum = 0.94 + 0.06 * sin(t * 2.1 + signSeed * 4.3);
+  if (signSeed > 1.5 && signSeed < 2.5) {
+    float flickWave = sin(t * 17.0) * sin(t * 7.3 + 1.1);
+    hum *= (flickWave > 0.92) ? 0.74 : 1.0;
+  }
+
+  // Sleek dark anodized housing edge + crisp thin neon tube border frame
+  float edgeDist = min(min(uvL.x, 1.0 - uvL.x), min(uvL.y, 1.0 - uvL.y));
+  float rimTube = smoothstep(0.065, 0.025, abs(edgeDist - 0.070));
+  float innerFace = smoothstep(0.11, 0.15, edgeDist);
+
+  // 3 cleanly separated vertical calligraphic neon glyphs inside the dark housing
+  float ySpan = clamp((uvL.y - 0.14) / 0.72, 0.0, 0.999);
+  float rowIdx = floor(ySpan * 3.0);
+  float rowF = fract(ySpan * 3.0);
+  float rowGap = smoothstep(0.06, 0.14, rowF) * smoothstep(0.94, 0.86, rowF);
+  vec2 cellUv = vec2(clamp((uvL.x - 0.16) / 0.68, 0.0, 1.0), rowF);
+  float glyphMask = neonKanjiGlyph(cellUv, mod(rowIdx + signSeed, 3.0)) * innerFace * rowGap;
+
+  float tube = clamp(max(rimTube * 0.88, glyphMask), 0.0, 1.0);
+  vec3 housing = vec3(0.050, 0.040, 0.052) + neonCol * (0.12 * innerFace);
+  vec3 hotCore = mix(neonCol, vec3(1.00, 0.96, 0.94), 0.36);
+  vec3 col = mix(housing, hotCore * 1.24, tube) * hum;
+  densOut = mix(0.20, 0.84, tube);
+  return col;
+}
+
+// Evaluates rich 2-story Kyoto machiya townhouse facade in true 3D wall coordinates (z along alley, y height)
+vec3 evalMachiyaFacade(
+  float side, float z, float y, float roofH, float bayId, float bayU, float t,
+  out float densOut, out float matOut
+) {
+  float bayRand = hash12(vec2(bayId + 3.1, side * 5.7 + 11.3));
+  float bayRand2 = hash12(vec2(bayId * 2.3 + 7.4, side * 9.1));
+  float flicker = 0.95 + 0.05 * sin(t * 2.5 + bayId * 1.9 + side);
+
+  // Dark yakisugi charred cedar siding base + vertical wooden plank seams
+  float plank = 0.80 + 0.20 * sin(z * 26.0 + bayId);
+  vec3 darkCedar = vec3(0.112, 0.080, 0.072) * plank;
+  vec3 warmCedar = vec3(0.185, 0.128, 0.102) * plank;
+  vec3 shikkuiPlaster = vec3(0.285, 0.242, 0.218) * (0.90 + 0.10 * vnoise2(vec2(z * 4.2, y * 4.2)));
+
+  // Vertical structural corner posts (hashira) & horizontal tie beams (nuki / kamoi)
+  float cornerPost = 1.0 - smoothstep(0.045, 0.075, min(bayU, 1.0 - bayU));
+  float midPost = 1.0 - smoothstep(0.028, 0.052, abs(bayU - 0.52));
+  float lintelBeam = 1.0 - smoothstep(0.045, 0.085, abs(y - 2.12));
+  float sillBeam = 1.0 - smoothstep(0.040, 0.078, abs(y - 2.56));
+  float upperBeam = 1.0 - smoothstep(0.045, 0.082, abs(y - (roofH - 0.14)));
+
+  vec3 col = darkCedar;
+  float dens = 0.28 + 0.08 * plank;
+  matOut = 0.60;
+
+  if (y < 2.22) {
+    // --- GROUND FLOOR: Shopfronts, glowing shoji doors, wooden koshi slats & swaying noren curtains ---
+    float wainscot = smoothstep(0.46, 0.40, y);
+    float inBayX = smoothstep(0.07, 0.11, bayU) * smoothstep(0.93, 0.89, bayU);
+    float inWinY = smoothstep(0.42, 0.48, y) * smoothstep(2.08, 2.02, y);
+    float doorZone = inBayX * inWinY;
+
+    // Alternating shopfront style: tea-house shoji + noren vs traditional slatted koshi lattice
+    bool hasNoren = (mod(bayId + (side > 0.0 ? 1.0 : 0.0), 2.0) < 0.5);
+
+    if (doorZone > 0.01) {
+      vec2 duv = vec2((bayU - 0.09) / 0.82, (y - 0.45) / 1.60);
+      // Warm glowing interior paper with cozy hearth gradient + faint human/bonsai interior shadow
+      vec2 glowC = (duv - vec2(0.50, 0.36)) * vec2(1.15, 1.30);
+      float paperLum = 0.38 + 0.62 * exp(-dot(glowC, glowC) * 1.45);
+      float interiorShadow = smoothstep(0.18, 0.05, length((duv - vec2(0.32 + 0.32 * bayRand, 0.30)) * vec2(1.6, 0.9))) * 0.36;
+      vec3 shojiWarm = mix(vec3(0.58, 0.24, 0.10), vec3(1.02, 0.72, 0.34), clamp(paperLum - interiorShadow, 0.0, 1.0)) * flicker;
+
+      if (hasNoren) {
+        // Bold readable kumiko wooden grid (thick enough to show clean bars & mullions in ASCII!)
+        vec2 gCell = fract(duv * vec2(4.0, 3.0));
+        float barX = 1.0 - smoothstep(0.08, 0.14, min(gCell.x, 1.0 - gCell.x));
+        float barY = 1.0 - smoothstep(0.09, 0.15, min(gCell.y, 1.0 - gCell.y));
+        float bar = clamp(max(barX, barY), 0.0, 1.0);
+        vec3 doorCol = mix(shojiWarm, vec3(0.085, 0.058, 0.048), bar * 0.90);
+        float doorDens = mix(0.62 + 0.20 * paperLum, 0.24, bar);
+
+        // Swaying split fabric noren entrance curtain across top of doorway (y = 1.44..2.06)
+        float norenSway = sin(t * 1.35 + z * 0.9 + duv.x * 3.1) * 0.025 * (1.0 - smoothstep(0.60, 0.98, duv.y));
+        float norenBot = 0.58 + 0.03 * sin((duv.x + norenSway) * 9.4);
+        float inNoren = smoothstep(norenBot - 0.02, norenBot + 0.02, duv.y) * smoothstep(0.99, 0.95, duv.y)
+                      * smoothstep(0.05, 0.09, duv.x) * smoothstep(0.95, 0.91, duv.x);
+        // 3 cloth curtain flaps separated by crisp vertical slits
+        float flapU = fract((duv.x - 0.07 + norenSway) * 3.5);
+        float slit = 1.0 - smoothstep(0.03, 0.075, min(flapU, 1.0 - flapU));
+        float norenMask = inNoren * (1.0 - slit * 0.92);
+        if (norenMask > 0.01) {
+          // Indigo-slate or deep vermilion-plum noren cloth with subtle ivory circular kamon crest
+          vec3 norenBase = (bayRand > 0.45) ? vec3(0.11, 0.17, 0.26) : vec3(0.32, 0.10, 0.12);
+          float crestDist = length((vec2(flapU, (duv.y - norenBot) / max(0.98 - norenBot, 0.1)) - vec2(0.5, 0.52)) * vec2(1.0, 1.3));
+          float kamonRing = smoothstep(0.07, 0.02, abs(crestDist - 0.16));
+          vec3 norenCol = mix(norenBase, vec3(0.86, 0.76, 0.60), kamonRing * 0.72);
+          doorCol = mix(doorCol, norenCol, norenMask);
+          doorDens = mix(doorDens, 0.36 + kamonRing * 0.36, norenMask);
+        }
+        col = mix(col, doorCol, doorZone);
+        dens = mix(dens, doorDens, doorZone);
+      } else {
+        // Traditional Kyoto vertical koshi cedar lattice slats with warm interior glow bleeding through
+        float slatPhase = fract(duv.x * 11.0);
+        float slatWood = 1.0 - smoothstep(0.16, 0.28, min(slatPhase, 1.0 - slatPhase));
+        float crossRail = 1.0 - smoothstep(0.04, 0.08, abs(duv.y - 0.48));
+        float lattice = clamp(max(slatWood * 0.88, crossRail), 0.0, 1.0);
+        vec3 koshiCol = mix(shojiWarm * 0.92, vec3(0.095, 0.064, 0.052), lattice);
+        col = mix(col, koshiCol, doorZone);
+        dens = mix(dens, mix(0.68, 0.26, lattice), doorZone);
+      }
+    }
+
+    // Wainscot stonework & warm timber shadow under projecting hisashi eave
+    if (wainscot > 0.01) {
+      float baseStone = 0.84 + 0.16 * vnoise2(vec2(z * 6.0, y * 9.0));
+      col = mix(col, vec3(0.11, 0.092, 0.085) * baseStone, wainscot * 0.85);
+    }
+    float eaveShadow = mix(0.56, 1.0, smoothstep(2.22, 1.72, y));
+    col *= eaveShadow;
+  } else {
+    // --- SECOND STORY: Smoked shikkui plaster, timber posts, mushiko-mado vents & 2F shoji balconies ---
+    col = mix(warmCedar, shikkuiPlaster, 0.68);
+    dens = 0.32 + 0.06 * vnoise2(vec2(z * 5.0, y * 5.0));
+
+    float winTop = min(roofH - 0.32, 3.92);
+    float in2fX = smoothstep(0.14, 0.18, bayU) * smoothstep(0.86, 0.82, bayU);
+    float in2fY = smoothstep(2.74, 2.80, y) * smoothstep(winTop + 0.04, winTop - 0.02, y);
+    float win2f = in2fX * in2fY;
+
+    if (win2f > 0.01) {
+      vec2 wuv = vec2((bayU - 0.16) / 0.68, clamp((y - 2.77) / max(winTop - 2.77, 0.3), 0.0, 1.0));
+      bool lit2f = (bayRand2 > 0.32);
+      vec2 gCell2 = fract(wuv * vec2(4.0, 2.0));
+      float bar2 = clamp(max(
+        1.0 - smoothstep(0.08, 0.14, min(gCell2.x, 1.0 - gCell2.x)),
+        1.0 - smoothstep(0.10, 0.16, min(gCell2.y, 1.0 - gCell2.y))
+      ), 0.0, 1.0);
+
+      // Wooden veranda balustrade railing across lower 32% of upstairs window
+      float railTop = 1.0 - smoothstep(0.035, 0.065, abs(wuv.y - 0.32));
+      float spindles = step(wuv.y, 0.32) * (1.0 - smoothstep(0.14, 0.24, abs(fract(wuv.x * 9.0) - 0.5)));
+      float railing = clamp(max(railTop, spindles * 0.85), 0.0, 1.0);
+
+      vec3 paneCol;
+      float paneDens;
+      if (lit2f) {
+        float lum2 = 0.45 + 0.55 * exp(-dot((wuv - vec2(0.5, 0.45)) * 1.3, (wuv - vec2(0.5, 0.45)) * 1.3));
+        vec3 warm2 = (bayRand > 0.68)
+          ? mix(vec3(0.62, 0.24, 0.22), vec3(0.98, 0.64, 0.42), lum2)
+          : mix(vec3(0.56, 0.26, 0.11), vec3(0.96, 0.68, 0.34), lum2);
+        paneCol = mix(warm2 * flicker * 0.88, vec3(0.085, 0.060, 0.052), max(bar2 * 0.88, railing * 0.92));
+        paneDens = mix(0.56 + 0.22 * lum2, 0.24, max(bar2, railing));
+      } else {
+        // Unlit misty evening blue-slate reflective shoji / mushiko-mado wooden lattice
+        float mushiko = 1.0 - smoothstep(0.14, 0.24, abs(fract(wuv.x * 7.0) - 0.5));
+        paneCol = mix(vec3(0.095, 0.098, 0.135), vec3(0.055, 0.044, 0.042), max(mushiko * 0.85, railing));
+        paneDens = mix(0.28, 0.20, max(mushiko, railing));
+      }
+      col = mix(col, paneCol, win2f);
+      dens = mix(dens, paneDens, win2f);
+    }
+
+    // Subtle upper roof overhang shadow
+    float topShadow = mix(0.52, 1.0, smoothstep(roofH, roofH - 0.55, y));
+    col *= topShadow;
+  }
+
+  // Timber columns & horizontal beams unify the facade
+  float timberFrame = clamp(max(max(cornerPost, midPost * step(2.22, y) * 0.75), max(lintelBeam, max(sillBeam, upperBeam))), 0.0, 1.0);
+  col = mix(col, vec3(0.068, 0.048, 0.042), timberFrame * 0.88);
+  dens = mix(dens, 0.24, timberFrame * 0.72);
+
+  // Subtle wet neon & lantern bounce spill on the damp wooden facade
+  float nearRose = step(side, 0.0) * exp(-dot(vec2((z - 4.25) * 0.68, (y - 3.12) * 0.85), vec2((z - 4.25) * 0.68, (y - 3.12) * 0.85)));
+  float nearCyan = step(0.0, side) * exp(-dot(vec2((z - 5.85) * 0.65, (y - 3.04) * 0.85), vec2((z - 5.85) * 0.65, (y - 3.04) * 0.85)));
+  float nearCoral = step(side, 0.0) * exp(-dot(vec2((z - 8.75) * 0.72, (y - 2.78) * 0.90), vec2((z - 8.75) * 0.72, (y - 2.78) * 0.90)));
+  col += vec3(0.56, 0.10, 0.26) * nearRose * 0.52;
+  col += vec3(0.06, 0.44, 0.50) * nearCyan * 0.48;
+  col += vec3(0.50, 0.18, 0.06) * nearCoral * 0.40;
+
+  // Warm lantern underglow repeating along ground-floor eaves
+  float lanGlow = exp(-pow((y - 1.92) * 1.45, 2.0)) * (0.45 + 0.55 * pow(0.5 + 0.5 * cos(z * 2.45 + (side > 0.0 ? 1.2 : 0.0)), 2.0));
+  col += vec3(0.32, 0.15, 0.055) * lanGlow;
+
+  // Subtle rain wetness streaks running down timber & plaster
+  float rainSheen = smoothstep(0.62, 0.95, vnoise2(vec2(z * 14.0, y * 1.8 - t * 0.45))) * 0.06;
+  col += vec3(0.22, 0.20, 0.24) * rainSheen;
+
+  densOut = clamp(dens + (nearRose + nearCyan) * 0.16, 0.16, 0.88);
+  return col;
+}
+
+// Fine diagonal Kyoto rain sheet layer
+float rainLayer(vec2 uv, float scaleX, float scaleY, float speed, float seed, float t) {
+  vec2 p = vec2(uv.x + uv.y * 0.17, uv.y);
+  vec2 g = vec2(p.x * scaleX, p.y * scaleY + t * speed);
+  vec2 cell = floor(g);
+  vec2 f = fract(g);
+  float rnd = hash12(cell + vec2(seed * 17.3, seed * 31.7));
+  if (rnd < 0.70) return 0.0;
+  float xOff = 0.18 + 0.64 * hash12(cell + vec2(9.1, seed * 11.4));
+  float streakW = smoothstep(0.080, 0.014, abs(f.x - xOff));
+  float yFade = smoothstep(0.02, 0.26, f.y) * smoothstep(0.98, 0.36, f.y);
+  return streakW * yFade * (0.45 + 0.55 * hash12(cell + vec2(3.7, 21.9)));
+}
+
+void main() {
+  vec2 uv = (gl_FragCoord.xy - 0.5 * uRes) / uRes.y;
+  // Offset slightly rightward so the alley vanishing corridor & both neon flanks frame the main pane beside the left sidebar
+  uv.x -= 0.08;
+  float t = uTime;
+  int z0 = loopZero();
+
+  // True 3D eye-level camera looking slightly upward down the wet Kyoto lantern alley toward Yasaka Pagoda
+  vec3 ro = vec3(0.0, 1.42, -0.25);
+  vec3 ta = vec3(-0.02, 2.26, 10.50);
+  mat3 cam = buildCamera(ro, ta);
+  vec3 rd = normalize(cam * vec3(uv, 1.24));
+
+  float horizonY = -0.097;
+
+  // =========================================================================
+  // 1. RAIN-WASHED NIGHT SKY, VEILED MOON, HIGASHIYAMA HILLS & YASAKA PAGODA
+  // =========================================================================
+  float skyH = clamp((uv.y - horizonY) / (0.52 - horizonY), 0.0, 1.0);
+  vec3 col = mix(vec3(0.36, 0.21, 0.175), vec3(0.145, 0.135, 0.210), smoothstep(0.0, 0.45, skyH));
+  col = mix(col, vec3(0.072, 0.072, 0.128), smoothstep(0.42, 1.0, skyH));
+
+  // Layered drifting rain clouds catching cool moonlight & warm Kyoto city-glow
+  vec2 cloudDrift = vec2(t * 0.016, -t * 0.004);
+  float cloudA = fbm2(uv * vec2(2.6, 4.2) + cloudDrift);
+  float cloudB = fbm2(uv * vec2(4.8, 7.2) - cloudDrift * 0.7 + vec2(4.1, 2.7));
+  vec2 moonPos = vec2(0.11, 0.34);
+  float moonDist = length((uv - moonPos) * vec2(0.86, 1.0));
+  float moonHalo = exp(-moonDist * moonDist * 4.6) * (0.60 + 0.40 * cloudA);
+  float moonDisc = smoothstep(0.048, 0.016, moonDist) * (0.58 + 0.42 * cloudA);
+  col += vec3(0.30, 0.32, 0.40) * moonHalo * smoothstep(horizonY, horizonY + 0.20, uv.y);
+  col += vec3(0.70, 0.68, 0.60) * moonDisc;
+  col += mix(vec3(0.12, 0.105, 0.148), vec3(0.22, 0.175, 0.165), 1.0 - skyH) * smoothstep(0.30, 0.78, cloudA * 0.65 + cloudB * 0.35);
+
+  vec3 viewN = vec3(0.0, 0.0, 1.0);
+  float tBest = 80.0;
+  float metaMat = 0.05;
+  float asciiDens = clamp(0.15 + cloudA * 0.20 + moonHalo * 0.34 + moonDisc * 0.42, 0.10, 0.66);
+
+  // Layered Higashiyama forested mountain silhouettes behind the alley
+  float farRidge = horizonY + 0.23 + 0.068 * sin(uv.x * 2.5 + 0.8) + 0.036 * fbm2(vec2(uv.x * 4.2, 1.7));
+  if (uv.y < farRidge && uv.y >= horizonY - 0.02) {
+    float hNorm = clamp((farRidge - uv.y) / 0.26, 0.0, 1.0);
+    float crestRim = smoothstep(0.024, 0.0, farRidge - uv.y);
+    vec3 ridgeCol = mix(vec3(0.195, 0.168, 0.215), vec3(0.105, 0.090, 0.115), hNorm);
+    ridgeCol += vec3(0.28, 0.28, 0.34) * crestRim * 0.65;
+    float mistV = smoothstep(0.0, 0.38, (uv.y - horizonY) / 0.25);
+    col = mix(vec3(0.34, 0.21, 0.165), ridgeCol, 0.26 + 0.68 * mistV);
+    tBest = 46.0;
+    metaMat = 0.42;
+    asciiDens = 0.28 + 0.16 * hNorm + crestRim * 0.18;
+  }
+
+  float midRidge = horizonY + 0.14 + 0.044 * sin(uv.x * 3.8 - 0.9) + 0.024 * fbm2(vec2(uv.x * 6.5, 4.3));
+  if (uv.y < midRidge && uv.y >= horizonY - 0.02) {
+    float hNorm = clamp((midRidge - uv.y) / 0.16, 0.0, 1.0);
+    float townGlow = exp(-pow(uv.x + 0.01, 2.0) * 5.2) * (1.0 - hNorm * 0.65) * 0.78;
+    vec3 ridgeCol = mix(vec3(0.15, 0.12, 0.138), vec3(0.088, 0.072, 0.082), hNorm);
+    ridgeCol += vec3(0.84, 0.40, 0.19) * townGlow;
+    col = mix(col, ridgeCol, 0.90);
+    tBest = 34.0;
+    metaMat = 0.46;
+    asciiDens = 0.34 + 0.14 * hNorm + townGlow * 0.24;
+  }
+
+  // Luminous golden-amber temple hill haze framing the iconic Yasaka Pagoda down the alley corridor
+  vec2 pagCenter = vec2(-0.015, horizonY + 0.18);
+  vec2 dpHalo = (uv - pagCenter) * vec2(3.5, 2.4);
+  float pagHalo = exp(-dot(dpHalo, dpHalo));
+  col += vec3(0.62, 0.34, 0.19) * pagHalo * smoothstep(horizonY - 0.04, horizonY + 0.04, uv.y);
+
+  // 5-Tiered Yasaka Pagoda (Hokan-ji) rising prominently in the open alley center corridor
+  vec2 pagBase = vec2(-0.015, horizonY + 0.015);
+  if (abs(uv.x - pagBase.x) < 0.22 && uv.y >= horizonY - 0.01 && uv.y < 0.48) {
+    float pagMask = 0.0;
+    float pagRoof = 0.0;
+    float pagTrim = 0.0;
+    float pagWin = 0.0;
+    float pagSpire = 0.0;
+    for (int tier = z0; tier < 5; tier++) {
+      float ft = float(tier);
+      float tierY = pagBase.y + 0.052 + ft * 0.058;
+      float halfW = 0.130 - ft * 0.014;
+      float wallW = halfW * 0.56;
+      float wallM = step(abs(uv.x - pagBase.x), wallW) * step(tierY - 0.052, uv.y) * step(uv.y, tierY);
+      pagMask = max(pagMask, wallM);
+
+      // Crisp white shikkui plaster trim band just under each upturned pagoda eave
+      float trimBand = step(abs(uv.x - pagBase.x), wallW * 0.96)
+                     * smoothstep(tierY - 0.017, tierY - 0.012, uv.y)
+                     * smoothstep(tierY - 0.002, tierY - 0.006, uv.y);
+      pagTrim = max(pagTrim, trimBand);
+
+      // Warm golden sanctuary bays glowing brightly on each pagoda tier
+      float wC = smoothstep(0.012, 0.003, abs(uv.x - pagBase.x)) * smoothstep(0.014, 0.004, abs(uv.y - (tierY - 0.026)));
+      float wL = smoothstep(0.010, 0.003, abs(uv.x - (pagBase.x - wallW * 0.42))) * smoothstep(0.012, 0.004, abs(uv.y - (tierY - 0.026)));
+      float wR = smoothstep(0.010, 0.003, abs(uv.x - (pagBase.x + wallW * 0.42))) * smoothstep(0.012, 0.004, abs(uv.y - (tierY - 0.026)));
+      pagWin = max(pagWin, max(wC, max(wL, wR)) * (0.80 + 0.20 * sin(t * 1.3 + ft * 2.1)));
+
+      float tSh;
+      float rM = kyotoRoofMask(uv, vec2(pagBase.x, tierY), halfW, 0.028 - ft * 0.0015, 0.021, tSh);
+      if (rM > 0.01) {
+        pagMask = max(pagMask, rM);
+        pagRoof = max(pagRoof, tSh * rM);
+      }
+    }
+    // Tall bronze sorin spire with 9 sacred rings & moonlit jewel tip
+    float spireY = pagBase.y + 0.336;
+    float spireM = smoothstep(0.0048, 0.0010, abs(uv.x - pagBase.x)) * step(spireY, uv.y) * step(uv.y, spireY + 0.102);
+    float rings = smoothstep(0.0110, 0.0025, abs(uv.x - pagBase.x)) * step(spireY + 0.016, uv.y) * step(uv.y, spireY + 0.074)
+                * step(0.40, fract((uv.y - spireY) * 140.0));
+    pagSpire = max(spireM, rings);
+    pagMask = max(pagMask, pagSpire);
+
+    if (pagMask > 0.01) {
+      vec3 pagCol = mix(vec3(0.115, 0.090, 0.108), vec3(0.46, 0.36, 0.31), pagRoof * 0.88);
+      pagCol = mix(pagCol, vec3(0.84, 0.74, 0.64), pagTrim * 0.82);
+      pagCol = mix(pagCol, vec3(0.76, 0.66, 0.56), pagSpire * 0.72);
+      pagCol += vec3(1.28, 0.82, 0.32) * pagWin * 1.05;
+      float pagMist = smoothstep(horizonY, horizonY + 0.13, uv.y);
+      pagCol = mix(vec3(0.36, 0.22, 0.155), pagCol, 0.42 + 0.58 * pagMist);
+      col = mix(col, pagCol, pagMask * 0.96);
+      tBest = 24.0;
+      metaMat = 0.58;
+      viewN = normalize(vec3((uv.x - pagBase.x) * 3.5, 0.38, 0.82));
+      asciiDens = mix(asciiDens, 0.52 + pagRoof * 0.28 + pagTrim * 0.24 + pagSpire * 0.28 + pagWin * 0.36, pagMask);
+    }
+  }
+
+  // Distant Ninenzaka temple stairs & subtle crimson torii gate closing the far end of the alley (z = 16.5)
+  if (rd.z > 0.05) {
+    float tEnd = (16.5 - ro.z) / rd.z;
+    vec3 pEnd = ro + rd * tEnd;
+    if (abs(pEnd.x) < ALLEY_W + 0.2 && pEnd.y >= 0.0 && pEnd.y < 3.4) {
+      // Wet temple stone steps climbing gently out of the alley floor (y = 0..1.15)
+      if (pEnd.y < 1.15) {
+        float stepRow = fract(pEnd.y * 5.5);
+        float tread = smoothstep(0.18, 0.35, stepRow);
+        vec3 stCol = mix(vec3(0.11, 0.088, 0.084), vec3(0.24, 0.185, 0.155), tread);
+        stCol += vec3(0.36, 0.19, 0.095) * exp(-pEnd.x * pEnd.x * 0.65) * 0.55;
+        col = mix(col, stCol, 0.88);
+        tBest = tEnd;
+        metaMat = 0.54;
+        viewN = normalize(vec3(0.0, 0.45, 0.88));
+        asciiDens = 0.36 + tread * 0.22;
+      }
+      // Subtle distant vermilion torii temple gate posts & double lintel at top of stairs
+      float postL = smoothstep(0.11, 0.05, abs(pEnd.x + 1.05)) * step(0.95, pEnd.y) * step(pEnd.y, 2.75);
+      float postR = smoothstep(0.11, 0.05, abs(pEnd.x - 1.05)) * step(0.95, pEnd.y) * step(pEnd.y, 2.75);
+      float beam1 = smoothstep(0.08, 0.03, abs(pEnd.y - 2.38)) * step(abs(pEnd.x), 1.32);
+      float beam2 = smoothstep(0.10, 0.04, abs(pEnd.y - (2.74 + 0.06 * pEnd.x * pEnd.x))) * step(abs(pEnd.x), 1.54);
+      float torii = clamp(max(max(postL, postR), max(beam1, beam2)), 0.0, 1.0);
+      if (torii > 0.01) {
+        vec3 toriiCol = mix(vec3(0.36, 0.11, 0.095), vec3(0.54, 0.18, 0.13), smoothstep(1.0, 2.8, pEnd.y));
+        col = mix(col, toriiCol, torii * 0.82);
+        tBest = min(tBest, tEnd - 0.1);
+        metaMat = 0.60;
+        asciiDens = max(asciiDens, 0.54 * torii);
+      }
+    }
+  }
+
+  // =========================================================================
+  // 2. OVERHEAD SAGGING UTILITY / POWER WIRES ACROSS THE RAINY SKY
+  // =========================================================================
+  if (uv.y > horizonY + 0.05 && abs(uv.x) < 0.65) {
+    for (int w = z0; w < 4; w++) {
+      float fw = float(w);
+      float wz = 3.2 + fw * 2.55;
+      float tW = (wz - ro.z) / max(rd.z, 0.05);
+      if (tW > 0.5 && tW < tBest) {
+        vec3 pw = ro + rd * tW;
+        if (abs(pw.x) < ALLEY_W + 0.1) {
+          float sag = 0.24 + 0.07 * sin(fw * 2.1);
+          float tilt = (w == 1 || w == 3) ? -0.09 : 0.08;
+          float wireY = 3.85 + 0.18 * sin(fw * 1.7) + pw.x * tilt - sag * (1.0 - (pw.x * pw.x) / (ALLEY_W * ALLEY_W));
+          float wireThick = 0.016 + 0.0028 * wz;
+          float wireM = smoothstep(wireThick, wireThick * 0.28, abs(pw.y - wireY));
+          if (wireM > 0.01) {
+            vec3 wireCol = vec3(0.28, 0.26, 0.34);
+            float bead = smoothstep(0.88, 0.98, sin(pw.x * 16.0 + fw * 3.1));
+            vec3 beadTint = (pw.x < 0.0) ? vec3(0.98, 0.38, 0.62) : vec3(0.28, 0.92, 1.00);
+            wireCol += mix(vec3(0.65, 0.48, 0.34), beadTint, 0.60) * bead * 0.55;
+            col = mix(col, wireCol, wireM * 0.88);
+            tBest = tW;
+            metaMat = 0.56;
+            asciiDens = max(asciiDens, 0.50 * wireM);
+          }
+        }
+      }
+    }
+  }
+
+  // =========================================================================
+  // 3. RAIN-SLICKED PERSPECTIVE FLAGSTONE & COBBLESTONE ALLEY FLOOR (y = 0)
+  // =========================================================================
+  if (rd.y < -0.002) {
+    float tG = -ro.y / rd.y;
+    vec3 pG = ro + rd * tG;
+    if (tG > 0.5 && tG < tBest && pG.z > 0.8 && pG.z < 16.8 && abs(pG.x) <= ALLEY_W + 0.12) {
+      float gx = pG.x;
+      float gz = pG.z;
+      float ax = abs(gx);
+      float depthFade = exp(-gz * 0.095);
+
+      // Center Kyoto granite flagstones (|x| < 0.82), side wet river-cobbles, gutter & raised curb
+      float isCenter = smoothstep(0.86, 0.78, ax);
+      float isCurb = smoothstep(2.18, 2.26, ax);
+      float gutter = exp(-pow((ax - 2.16) * 18.0, 2.0));
+
+      float cRow = floor(gz * 1.35);
+      float cCol = gx * 1.45 + mod(cRow, 2.0) * 0.5;
+      vec2 cTile = fract(vec2(cCol, gz * 1.35));
+      float cGrout = 1.0 - smoothstep(0.025, 0.060, min(min(cTile.x, 1.0 - cTile.x), min(cTile.y, 1.0 - cTile.y)));
+      float cTone = hash12(vec2(floor(cCol), cRow));
+
+      float sRow = floor(gz * 3.6);
+      float sCol = gx * 3.8 + mod(sRow, 2.0) * 0.5;
+      vec2 sTile = fract(vec2(sCol, gz * 3.6));
+      float sGrout = 1.0 - smoothstep(0.04, 0.10, min(min(sTile.x, 1.0 - sTile.x), min(sTile.y, 1.0 - sTile.y)));
+      float sTone = hash12(vec2(floor(sCol) + 19.0, sRow));
+
+      float grout = mix(sGrout, cGrout, isCenter);
+      float stoneTone = mix(sTone, cTone, isCenter);
+      float stoneGrain = vnoise2(vec2(gx * 4.8, gz * 4.8));
+      float puddleMask = smoothstep(0.34, 0.68, fbm2(vec2(gx * 0.65, gz * 0.35)));
+
+      vec3 wetStone = mix(vec3(0.095, 0.082, 0.092), vec3(0.195, 0.162, 0.160), stoneTone * 0.55 + stoneGrain * 0.45);
+      wetStone = mix(wetStone, vec3(0.225, 0.188, 0.172), isCenter * 0.30 + isCurb * 0.34);
+      wetStone *= (1.0 - grout * 0.54 * depthFade) * (1.0 - gutter * 0.55);
+
+      // 8 expanding concentric raindrop ripples across the wet alley puddles
+      float ripWave = 0.0;
+      float ripRing = 0.0;
+      for (int r = z0; r < 8; r++) {
+        float fr = float(r);
+        float speed = 0.46 + 0.065 * fr;
+        float life = fract(t * speed + fr * 0.291);
+        float cycle = floor(t * speed + fr * 0.291);
+        vec2 rPos = vec2(
+          (hash12(vec2(cycle, fr * 6.7 + 1.1)) - 0.5) * 3.8,
+          2.1 + hash12(vec2(cycle + 11.3, fr * 4.9)) * 9.8
+        );
+        float dR = length(vec2(gx - rPos.x, gz - rPos.y));
+        float rad = life * 0.56;
+        float ring = exp(-pow((dR - rad) * 14.5, 2.0)) * (1.0 - life) * smoothstep(0.0, 0.10, life);
+        ripWave += sin((dR - rad) * 34.0) * ring;
+        ripRing += ring;
+      }
+
+      float rx = gx + ripWave * 0.095 + (stoneGrain - 0.5) * 0.045;
+      float shimmer = 0.78 + 0.22 * sin(gz * 7.5 - t * 2.5 + ripWave * 5.0);
+      float wetGloss = mix(0.55, 1.08, puddleMask) * mix(0.45, 1.0, smoothstep(1.8, 9.5, gz));
+
+      // Warm golden-amber lantern & shoji reflections streaming down both sides of the wet lane
+      float warmSideL = exp(-pow((rx + 2.05) / (0.68 + gz * 0.045), 2.0));
+      float warmSideR = exp(-pow((rx - 2.05) / (0.68 + gz * 0.045), 2.0));
+      float lanPulseL = 0.62 + 0.38 * sin(gz * 1.95) * sin(gz * 1.95);
+      float lanPulseR = 0.62 + 0.38 * cos(gz * 1.85) * cos(gz * 1.85);
+      vec3 warmRef = vec3(1.12, 0.58, 0.20) * (warmSideL * lanPulseL + warmSideR * lanPulseR) * shimmer * 0.88;
+
+      // Subtle warm pagoda & town glow down the damp center granite slabs
+      float centerRef = exp(-pow((rx + 0.04) / (0.72 + gz * 0.04), 2.0)) * smoothstep(2.0, 11.5, gz);
+      warmRef += vec3(0.68, 0.40, 0.22) * centerRef * 0.44;
+
+      // RESTRAINED NEON PUDDLE REFLECTIONS: Sakura-rose (left) + Electric Kyoto Cyan (right) + Coral/Violet accents
+      float refRose = exp(-pow((rx + 1.48) / (0.48 + gz * 0.032), 2.0))
+                    * smoothstep(1.6, 4.4, gz) * smoothstep(10.5, 4.4, gz) * (0.78 + 0.22 * sin(gz * 9.0 - t * 2.8));
+      float refCyan = exp(-pow((rx - 1.42) / (0.50 + gz * 0.034), 2.0))
+                    * smoothstep(2.2, 5.8, gz) * smoothstep(12.2, 5.8, gz) * (0.78 + 0.22 * cos(gz * 8.4 - t * 2.4));
+      float refCoral = exp(-pow((rx + 1.55) / 0.56, 2.0)) * smoothstep(4.5, 8.6, gz) * smoothstep(14.0, 8.6, gz);
+      float refViolet = exp(-pow((rx - 1.52) / 0.56, 2.0)) * smoothstep(6.5, 10.6, gz) * smoothstep(15.5, 10.6, gz);
+
+      vec3 neonRef = vec3(1.24, 0.24, 0.58) * refRose * 1.05
+                   + vec3(0.16, 1.02, 1.12) * refCyan * 1.00
+                   + vec3(1.12, 0.40, 0.16) * refCoral * 0.54
+                   + vec3(0.62, 0.38, 1.16) * refViolet * 0.46;
+
+      vec3 totalRef = (warmRef * 1.08 + neonRef) * wetGloss;
+      vec3 skyRef = vec3(0.19, 0.18, 0.25) * mix(0.32, 0.78, puddleMask) * smoothstep(1.8, 12.0, gz);
+
+      vec3 groundCol = wetStone + skyRef * 0.54 + totalRef;
+      vec3 ringCol = mix(vec3(0.84, 0.78, 0.76), normalize(totalRef + vec3(0.05)) * 1.24, clamp(length(totalRef) * 0.9, 0.0, 1.0));
+      groundCol += ringCol * ripRing * 1.12 * depthFade;
+
+      groundCol += (vec3(0.55, 0.32, 0.16) + neonRef * 0.45) * gutter * 0.45 * depthFade;
+
+      float laneFog = 1.0 - exp(-max(0.0, gz - 5.2) * 0.085);
+      groundCol = mix(groundCol, vec3(0.24, 0.155, 0.135), laneFog * 0.58);
+
+      col = groundCol;
+      tBest = tG;
+      metaMat = 0.24;
+      viewN = normalize(vec3(ripWave * 0.30, 0.94, 0.18));
+      asciiDens = clamp(0.20 + length(totalRef) * 0.52 + ripRing * 0.58 + grout * 0.10, 0.16, 0.92);
+    }
+  }
+
+  // =========================================================================
+  // 4. LEFT & RIGHT 3D RECEDING MACHIYA FACADES + PROJECTING TILED EAVES
+  // =========================================================================
+  for (int s = z0; s < 2; s++) {
+    float side = (s == 0) ? -1.0 : 1.0;
+
+    // 4a. Main 2-story machiya wall plane (x = side * ALLEY_W)
+    if (rd.x * side > 1e-4) {
+      float tW = (side * ALLEY_W - ro.x) / rd.x;
+      if (tW > 0.4 && tW < tBest) {
+        vec3 pw = ro + rd * tW;
+        if (pw.z >= 1.2 && pw.z <= 16.4 && pw.y >= 0.0) {
+          float bayLen = 2.45;
+          float bayPos = (pw.z - 1.2) / bayLen;
+          float bayId = floor(bayPos);
+          float bayU = fract(bayPos);
+          float roofH = 4.30 + 0.78 * hash12(vec2(bayId * 1.7 + 2.0, side * 3.1));
+
+          if (pw.y <= roofH) {
+            float fDens, fMat;
+            vec3 fCol = evalMachiyaFacade(side, pw.z, pw.y, roofH, bayId, bayU, t, fDens, fMat);
+            float fogW = 1.0 - exp(-max(0.0, pw.z - 4.8) * 0.072);
+            fCol = mix(fCol, vec3(0.24, 0.155, 0.135), fogW * 0.62);
+            col = fCol;
+            tBest = tW;
+            metaMat = fMat;
+            viewN = normalize(vec3(-side * 0.92, 0.08, 0.36));
+            asciiDens = fDens;
+          }
+        }
+      }
+    }
+
+    // 4b. Projecting 3D mid-story sloped kawara hisashi eave awning (juts 0.52m into alley!)
+    vec3 nHis = normalize(vec3(-side * 0.72, 1.0, 0.0));
+    float denH = dot(rd, nHis);
+    if (abs(denH) > 1e-4) {
+      vec3 p0His = vec3(side * (ALLEY_W - 0.52), 2.18, 0.0);
+      float tH = dot(p0His - ro, nHis) / denH;
+      if (tH > 0.4 && tH < tBest) {
+        vec3 ph = ro + rd * tH;
+        float ax = abs(ph.x);
+        if (ph.x * side > 0.0 && ph.z >= 1.2 && ph.z <= 16.3 && ax >= ALLEY_W - 0.52 && ax <= ALLEY_W + 0.04) {
+          float isUnder = step(0.0, denH);
+          float tileRib = 0.5 + 0.5 * sin(ph.z * 20.0);
+          float edgeLip = smoothstep(ALLEY_W - 0.44, ALLEY_W - 0.52, ax);
+          vec3 roofCol;
+          if (isUnder > 0.5) {
+            float rafter = 0.72 + 0.28 * sin(ph.z * 16.0);
+            roofCol = vec3(0.10, 0.070, 0.058) * rafter + vec3(0.32, 0.15, 0.06) * (0.4 + 0.6 * edgeLip);
+          } else {
+            roofCol = mix(vec3(0.095, 0.085, 0.105), vec3(0.28, 0.24, 0.25), tileRib * 0.80);
+            float nRose = step(side, 0.0) * exp(-pow((ph.z - 4.25) * 0.70, 2.0));
+            float nCyan = step(0.0, side) * exp(-pow((ph.z - 5.85) * 0.65, 2.0));
+            roofCol += vec3(0.75, 0.16, 0.38) * nRose * 0.65 + vec3(0.10, 0.64, 0.72) * nCyan * 0.60;
+            roofCol += vec3(0.36, 0.22, 0.14) * edgeLip * 0.55;
+          }
+          float fogH = 1.0 - exp(-max(0.0, ph.z - 4.8) * 0.072);
+          col = mix(roofCol, vec3(0.24, 0.155, 0.135), fogH * 0.60);
+          tBest = tH;
+          metaMat = 0.62;
+          viewN = normalize(isUnder > 0.5 ? -nHis : nHis);
+          asciiDens = clamp(0.42 + tileRib * 0.28 + edgeLip * 0.18, 0.26, 0.84);
+        }
+      }
+    }
+
+    // 4c. Projecting 3D upper roofline kawara eave (stepped per townhouse bay!)
+    vec3 nTop = normalize(vec3(-side * 0.78, 1.0, 0.0));
+    float denT = dot(rd, nTop);
+    if (abs(denT) > 1e-4 && rd.x * side > 1e-4) {
+      float tApprox = (side * (ALLEY_W - 0.28) - ro.x) / rd.x;
+      float zApprox = clamp(ro.z + rd.z * max(tApprox, 1.2), 1.2, 16.2);
+      float bayIdT = floor((zApprox - 1.2) / 2.45);
+      float roofHT = 4.30 + 0.78 * hash12(vec2(bayIdT * 1.7 + 2.0, side * 3.1));
+      vec3 p0Top = vec3(side * (ALLEY_W - 0.58), roofHT - 0.10, 0.0);
+      float tT = dot(p0Top - ro, nTop) / denT;
+      if (tT > 0.4 && tT < tBest) {
+        vec3 pt = ro + rd * tT;
+        float axT = abs(pt.x);
+        if (pt.x * side > 0.0 && pt.z >= 1.2 && pt.z <= 16.3 && axT >= ALLEY_W - 0.58 && axT <= ALLEY_W + 0.08) {
+          float tileRibT = 0.5 + 0.5 * sin(pt.z * 18.0);
+          float rimT = smoothstep(ALLEY_W - 0.46, ALLEY_W - 0.58, axT);
+          vec3 topCol = mix(vec3(0.085, 0.075, 0.095), vec3(0.24, 0.21, 0.24), tileRibT * 0.78);
+          topCol += vec3(0.32, 0.24, 0.20) * rimT * 0.60;
+          float fogT = 1.0 - exp(-max(0.0, pt.z - 5.0) * 0.070);
+          col = mix(topCol, vec3(0.22, 0.15, 0.145), fogT * 0.58);
+          tBest = tT;
+          metaMat = 0.62;
+          viewN = normalize(denT > 0.0 ? -nTop : nTop);
+          asciiDens = clamp(0.40 + tileRibT * 0.26 + rimT * 0.20, 0.24, 0.82);
+        }
+      }
+    }
+  }
+
+  // =========================================================================
+  // 5. FOUR RESTRAINED 3D PROJECTING NEON BLADE SIGNS (TSUKIDASHI KANBAN)
+  // =========================================================================
+  vec3 neonHaloAcc = vec3(0.0);
+  if (rd.z > 0.05) {
+    for (int n = z0; n < 4; n++) {
+      // 0: Left Sakura-Rose | 1: Right Electric Cyan | 2: Left Coral-Amber | 3: Right Wisteria-Violet
+      float sz = (n == 0) ? 4.25 : ((n == 1) ? 5.85 : ((n == 2) ? 8.75 : 10.90));
+      float sSide = (n == 0 || n == 2) ? -1.0 : 1.0;
+      float wSign = (n < 2) ? 0.58 : 0.48;
+      float hSign = (n < 2) ? 1.06 : 0.84;
+      float yBot = (n == 0) ? 2.58 : ((n == 1) ? 2.50 : ((n == 2) ? 2.34 : 2.26));
+      vec3 nCol = (n == 0) ? vec3(1.28, 0.22, 0.56)
+                : (n == 1) ? vec3(0.14, 1.06, 1.16)
+                : (n == 2) ? vec3(1.24, 0.42, 0.16)
+                           : vec3(0.66, 0.40, 1.22);
+
+      float tS = (sz - ro.z) / rd.z;
+      if (tS > 0.5) {
+        vec3 ps = ro + rd * tS;
+        float xOuter = sSide * (ALLEY_W - 0.06);
+        float xInner = sSide * (ALLEY_W - 0.06 - wSign);
+        float xMin = min(xOuter, xInner);
+        float xMax = max(xOuter, xInner);
+
+        // Soft volumetric misty neon halo in rainy night air
+        vec2 cSign = vec2(0.5 * (xMin + xMax), yBot + 0.5 * hSign);
+        vec2 dHalo = (ps.xy - cSign) / vec2(wSign * 1.45, hSign * 1.05);
+        float haloF = exp(-dot(dHalo, dHalo) * 1.95) * (n < 2 ? 0.34 : 0.24) * exp(-sz * 0.04);
+        if (tS < tBest + 1.4) {
+          neonHaloAcc += nCol * haloF;
+        }
+
+        // Exact 3D sign blade + wall-mount iron brackets
+        if (tS < tBest) {
+          vec2 uvS = vec2((ps.x - xMin) / max(xMax - xMin, 1e-4), (ps.y - yBot) / hSign);
+          float sMask, sDens;
+          vec3 sCol = evalNeonBladeSign(uvS, float(n), nCol, t, sMask, sDens);
+          if (sMask > 0.5) {
+            float fogS = 1.0 - exp(-max(0.0, sz - 5.0) * 0.060);
+            col = mix(sCol, vec3(0.24, 0.155, 0.14), fogS * 0.36);
+            tBest = tS;
+            metaMat = 0.66;
+            viewN = vec3(0.0, 0.0, 1.0);
+            asciiDens = sDens;
+          } else {
+            float brX = step(min(xOuter, xOuter + sSide * 0.14), ps.x) * step(ps.x, max(xOuter, xOuter + sSide * 0.14));
+            float brY = smoothstep(0.045, 0.015, abs(ps.y - (yBot + 0.18))) + smoothstep(0.045, 0.015, abs(ps.y - (yBot + hSign - 0.18)));
+            if (brX * clamp(brY, 0.0, 1.0) > 0.5) {
+              col = vec3(0.06, 0.05, 0.055);
+              tBest = tS;
+              metaMat = 0.60;
+              asciiDens = 0.32;
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // =========================================================================
+  // 6. EIGHT RECEDING SWAYING KYOTO CHOCHIN PAPER LANTERNS IN 3D SPACE
+  // =========================================================================
+  vec3 lanternHaloAcc = vec3(0.0);
+  if (rd.z > 0.05) {
+    for (int i = z0; i < 8; i++) {
+      float fi = float(i);
+      float lSide = (mod(fi, 2.0) < 0.5) ? -1.0 : 1.0;
+      float row = floor(fi * 0.5);
+      float lz = (lSide < 0.0 ? 2.65 : 3.35) + row * 2.55;
+      float lx = lSide * (ALLEY_W - 0.42);
+      float anchorY = 2.18;
+      float sway = sin(t * 0.92 + fi * 1.7) * 0.044 + sin(t * 1.65 + fi * 2.9) * 0.012;
+      vec2 rad = vec2(0.165, 0.275);
+      vec2 center = vec2(lx + sway, anchorY - 0.10 - rad.y);
+
+      float tL = (lz - ro.z) / rd.z;
+      if (tL > 0.5) {
+        vec3 pl = ro + rd * tL;
+        vec2 dl = pl.xy - center;
+        float flick = 0.94 + 0.06 * sin(t * 3.1 + fi * 2.3);
+
+        // Warm misty lantern halo
+        float r2 = dot(dl * vec2(1.15, 0.95), dl * vec2(1.15, 0.95));
+        float hGlow = (exp(-r2 * 4.2) * 0.34 + exp(-r2 * 0.85) * 0.12) * flick * exp(-lz * 0.055);
+        if (tL < tBest + 0.9) {
+          lanternHaloAcc += vec3(1.00, 0.52, 0.19) * hGlow;
+        }
+
+        if (tL < tBest) {
+          float cordT = clamp((anchorY - pl.y) / 0.14, 0.0, 1.0);
+          float cordX = abs(pl.x - mix(lx, center.x, cordT));
+          float cordM = smoothstep(0.014, 0.004, cordX) * step(center.y + rad.y * 0.82, pl.y) * step(pl.y, anchorY);
+
+          vec2 q = dl / rad;
+          float ell = length(q);
+          float bodyM = smoothstep(1.06, 0.90, ell);
+          float caps = clamp(
+            smoothstep(0.72, 0.80, q.y) * smoothstep(0.70, 0.52, abs(q.x)) +
+            smoothstep(-0.72, -0.80, q.y) * smoothstep(0.64, 0.46, abs(q.x)),
+            0.0, 1.0
+          ) * bodyM;
+
+          float maskL = max(bodyM, cordM);
+          if (maskL > 0.02) {
+            float ribs = 0.82 + 0.18 * smoothstep(0.15, 0.55, abs(sin(q.y * 18.0)));
+            float core = exp(-dot(q * vec2(1.1, 0.85), q * vec2(1.1, 0.85)) * 1.45);
+            vec3 edgePaper = (mod(fi, 3.0) < 1.5) ? vec3(0.98, 0.22, 0.11) : vec3(0.95, 0.52, 0.18);
+            vec3 rice = mix(edgePaper, vec3(1.08, 0.88, 0.52), clamp(core * 1.18, 0.0, 1.0)) * ribs * flick;
+            vec3 lCol = mix(vec3(0.08, 0.055, 0.048), mix(rice, vec3(0.08, 0.055, 0.048), caps), bodyM);
+            float fogL = 1.0 - exp(-max(0.0, lz - 5.0) * 0.055);
+            col = mix(col, mix(lCol, vec3(0.28, 0.17, 0.13), fogL * 0.35), maskL);
+            tBest = tL;
+            metaMat = 0.68;
+            viewN = normalize(vec3(q.x * 0.7, q.y * 0.4, 0.85));
+            asciiDens = max(asciiDens, (0.86 - caps * 0.45) * maskL);
+          }
+        }
+      }
+    }
+  }
+
+  // =========================================================================
+  // 7. FOREGROUND DETAILS: MOSSY STONE TORO (RIGHT), BAMBOO (LEFT), STEAM & EAVES
+  // =========================================================================
+  // 7a. Carved Mossy Kasuga Stone Garden Lantern beside right foreground curb (z = 3.55, x = 1.74)
+  if (rd.z > 0.05) {
+    float tToro = (3.55 - ro.z) / rd.z;
+    if (tToro > 0.5 && tToro < tBest) {
+      vec3 pt = ro + rd * tToro;
+      float dx = pt.x - 1.74;
+      float dy = pt.y;
+      if (abs(dx) < 0.45 && dy >= 0.0 && dy < 1.38) {
+        float ped = smoothstep(0.18, 0.15, abs(dx)) * step(0.0, dy) * step(dy, 0.16);
+        float post = smoothstep(0.085, 0.065, abs(dx)) * step(0.14, dy) * step(dy, 0.66);
+        float plat = smoothstep(0.22, 0.19, abs(dx)) * step(0.62, dy) * step(dy, 0.74);
+        float chmb = smoothstep(0.16, 0.13, abs(dx)) * step(0.72, dy) * step(dy, 1.00);
+        float roofU = abs(dx) / 0.30;
+        float rTop = 1.00 + 0.22 * (1.0 - smoothstep(0.0, 1.0, roofU)) + 0.05 * roofU * roofU;
+        float rBot = 0.98 + 0.05 * roofU * roofU;
+        float cap = step(roofU, 1.05) * smoothstep(rBot - 0.02, rBot + 0.01, dy) * smoothstep(rTop + 0.02, rTop - 0.01, dy);
+        float fin = smoothstep(0.065, 0.025, length(vec2(dx, dy - 1.24)));
+        float sMask = clamp(max(max(ped, post), max(max(plat, chmb), max(cap, fin))), 0.0, 1.0);
+
+        float fDist = length(vec2(dx * 1.15, dy - 0.86));
+        float fFlick = 0.90 + 0.10 * sin(t * 4.5 + 1.2);
+        float fWin = smoothstep(0.095, 0.035, abs(dx)) * smoothstep(0.11, 0.04, abs(dy - 0.86));
+        lanternHaloAcc += vec3(1.02, 0.56, 0.20) * exp(-fDist * fDist * 6.5) * 0.28 * fFlick;
+
+        if (sMask > 0.02) {
+          float gran = 0.84 + 0.16 * vnoise2(pt.xy * 18.0);
+          vec3 sCol = vec3(0.26, 0.225, 0.205) * gran;
+          sCol = mix(sCol, vec3(0.16, 0.30, 0.16), cap * smoothstep(1.04, 1.18, dy) * 0.68);
+          sCol += vec3(0.85, 0.45, 0.15) * exp(-fDist * fDist * 22.0) * 0.65 * fFlick;
+          vec3 fire = mix(vec3(1.10, 0.62, 0.18), vec3(1.36, 1.16, 0.78), smoothstep(0.10, 0.015, fDist)) * fFlick;
+          sCol = mix(sCol, fire, fWin * 0.95);
+          col = mix(col, sCol, sMask);
+          tBest = tToro;
+          metaMat = 0.66;
+          viewN = normalize(vec3(dx * 4.0, 0.22, 0.90));
+          asciiDens = max(asciiDens, (0.54 + fWin * 0.34) * sMask);
+        }
+      }
+    }
+  }
+
+  // 7b. Swaying Rain-Drenched Kyoto Bamboo Cluster framing left foreground courtyard edge (z = 2.45)
+  if (rd.z > 0.05 && uv.x < -0.26) {
+    float tBam = (2.45 - ro.z) / rd.z;
+    if (tBam > 0.5 && tBam < tBest) {
+      vec3 pb = ro + rd * tBam;
+      if (pb.y >= 0.0 && pb.y < 3.6 && pb.x < -1.45 && pb.x > -2.75) {
+        for (int b = z0; b < 4; b++) {
+          float fb = float(b);
+          float hF = clamp(pb.y / 3.4, 0.0, 1.0);
+          float bSway = sin(t * 0.68 + fb * 1.8) * 0.055 * hF * hF;
+          float bx = -2.02 - fb * 0.17 + (0.10 + 0.06 * sin(fb * 2.5)) * hF + bSway;
+          float sw = mix(0.036, 0.020, hF);
+          float dB = abs(pb.x - bx);
+          float stalkM = smoothstep(sw + 0.010, sw * 0.42, dB);
+          if (stalkM > 0.02) {
+            float node = smoothstep(0.06, 0.01, abs(fract(pb.y * 2.6 + fb * 0.37) - 0.5));
+            float rim = smoothstep(-0.2, 1.0, (pb.x - bx) / max(sw, 1e-4));
+            vec3 bamCol = mix(vec3(0.075, 0.165, 0.120), vec3(0.18, 0.33, 0.21), rim * 0.78);
+            bamCol += vec3(0.45, 0.18, 0.24) * rim * 0.42;
+            bamCol *= (1.0 - node * 0.35);
+            col = mix(col, bamCol, stalkM * 0.92);
+            tBest = tBam;
+            metaMat = 0.54;
+            asciiDens = max(asciiDens, (0.48 + rim * 0.24) * stalkM);
+          }
+          // Feathery wet bamboo leaves catching warm lantern & rose neon glow
+          float leafBand = smoothstep(0.24, 0.45, hF);
+          if (leafBand > 0.01 && dB < 0.24) {
+            vec2 lp = vec2((pb.x - bx) * 9.5, pb.y * 6.5 + fb * 2.7);
+            float lw = sin(lp.x * 2.2 + lp.y * 1.4 + sin(t * 0.9 + fb) * 0.4) * cos(lp.y * 2.4 - lp.x * 1.1);
+            float lm = smoothstep(0.38, 0.76, lw) * smoothstep(0.24, 0.03, dB) * leafBand;
+            if (lm > 0.02) {
+              float lfRim = smoothstep(-0.2, 0.8, (pb.x - bx) * 4.0);
+              vec3 lfCol = vec3(0.11, 0.25, 0.16) + vec3(0.28, 0.12, 0.14) * lfRim;
+              col = mix(col, lfCol, lm * 0.74);
+              tBest = min(tBest, tBam);
+              asciiDens = max(asciiDens, 0.46 * lm);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // 7c. Subtle warm steam wisps drifting gently from left foreground ramen/tea doorway
+  vec2 steamUv = uv - vec2(-0.46, -0.02);
+  float steamEnv = exp(-dot(steamUv * vec2(5.2, 4.0), steamUv * vec2(5.2, 4.0)));
+  if (steamEnv > 0.02) {
+    float sNoise = fbm2(vec2(steamUv.x * 11.0 + sin(t * 0.7 + steamUv.y * 8.0) * 0.6, steamUv.y * 9.0 - t * 0.48));
+    float steam = smoothstep(0.42, 0.80, sNoise) * steamEnv * 0.24;
+    col += vec3(0.95, 0.72, 0.54) * steam;
+  }
+
+  // Add volumetric lantern & restrained neon rain-mist halos
+  col += (lanternHaloAcc * 1.15 + neonHaloAcc * 1.10) * smoothstep(horizonY - 0.06, horizonY + 0.05, uv.y);
+
+  // 7d. Upper-right wet Japanese maple (Momiji) overhanging silhouette & upper-left cedar eave corner
+  float eaveL = 0.46 + (uv.x + 0.58) * 0.28;
+  float topMaskL = smoothstep(eaveL - 0.008, eaveL + 0.004, uv.y) * step(uv.x, -0.28);
+  if (topMaskL > 0.01) {
+    float raf = 0.72 + 0.28 * sin(uv.x * 110.0);
+    vec3 sof = vec3(0.085, 0.062, 0.056) * raf;
+    float lip = smoothstep(0.022, 0.0, abs(uv.y - eaveL));
+    sof += vec3(0.56, 0.22, 0.30) * lip;
+    col = mix(col, sof, topMaskL * 0.95);
+    tBest = 1.6;
+    metaMat = 0.64;
+    asciiDens = mix(asciiDens, 0.42 + lip * 0.36, topMaskL);
+  }
+
+  // Delicate overhanging wet crimson-copper Momiji maple branch silhouette in upper-right corner
+  if (uv.x > 0.24 && uv.y > 0.22) {
+    float swayM = sin(t * 0.75) * 0.008 * smoothstep(0.75, 0.26, uv.x);
+    float branchY = 0.45 - (0.78 - uv.x) * 0.26 + 0.022 * sin(uv.x * 9.0) + swayM;
+    float branchM = smoothstep(0.008, 0.002, abs(uv.y - branchY)) * smoothstep(0.24, 0.38, uv.x);
+    vec2 mUv = vec2((uv.x - 0.48) * 18.0, (uv.y - branchY) * 22.0);
+    float mCluster = smoothstep(0.32, 0.76, sin(mUv.x * 1.9 + mUv.y * 1.1) * cos(mUv.y * 2.1 - mUv.x * 1.3))
+                   * exp(-pow((uv.y - (branchY - 0.03)) * 12.0, 2.0)) * smoothstep(0.24, 0.42, uv.x);
+    float momiji = clamp(max(branchM, mCluster * 0.90), 0.0, 1.0);
+    if (momiji > 0.02) {
+      vec3 mCol = mix(vec3(0.11, 0.045, 0.052), vec3(0.46, 0.14, 0.14), mCluster);
+      mCol += vec3(0.10, 0.42, 0.48) * smoothstep(0.42, 0.26, uv.y) * 0.35;
+      col = mix(col, mCol, momiji * 0.88);
+      tBest = min(tBest, 1.8);
+      metaMat = 0.56;
+      asciiDens = max(asciiDens, 0.54 * momiji);
+    }
+  }
+
+  // =========================================================================
+  // 8. MULTI-DEPTH SLANTED RAIN LIT BY AMBER LANTERNS & SUBTLE NEON
+  // =========================================================================
+  float rFar = rainLayer(uv, 44.0, 7.6, 2.9, 1.0, t) * 0.38;
+  float rMid = rainLayer(uv, 26.0, 5.0, 4.3, 2.0, t) * 0.66;
+  float rNear = rainLayer(uv, 15.0, 3.3, 5.8, 3.0, t) * 0.82;
+  float rainTotal = (rFar + rMid + rNear) * (1.0 - topMaskL * 0.92);
+
+  if (rainTotal > 0.01) {
+    float warmW = clamp(length(lanternHaloAcc) * 2.4 + pagHalo * 0.55, 0.0, 1.0);
+    float neonW = clamp(length(neonHaloAcc) * 2.8, 0.0, 1.0);
+    vec3 rainTint = vec3(0.78, 0.80, 0.88);
+    rainTint = mix(rainTint, vec3(1.24, 0.92, 0.54), warmW * 0.72);
+    rainTint = mix(rainTint, normalize(neonHaloAcc + vec3(0.05)) * 1.32, neonW * 0.68);
+    col += rainTint * rainTotal * 0.78;
+    if (rainTotal > 0.20) {
+      viewN = normalize(vec3(0.92, -0.35, 0.2));
+      metaMat = 0.50;
+      asciiDens = max(asciiDens, clamp(0.54 + rainTotal * 0.46, 0.0, 0.92));
+    }
+  }
+
+  // Gentle vignette keeps central translucent message boxes effortless to read
+  float vig = 1.0 - 0.16 * clamp(dot(uv * vec2(0.68, 0.88), uv * vec2(0.68, 0.88)), 0.0, 1.4);
+  col *= vig;
+  col = vibrantTone(col, 1.18);
+  outColor = vec4(col, asciiDens);
+  outMeta = packMeta(viewN, tBest, metaMat);
+}
+`;
+
+/* ==========================================================================
+   PASS 2: CLEAN NORMAL- & DEPTH-AWARE ASCII COMPOSITOR (WITH 320ms CROSSFADE)
    ========================================================================== */
 
 const FRAG_ASCII_POST = `#version 300 es
@@ -2339,10 +3294,12 @@ out vec4 fragColor;
 uniform sampler2D uScene;
 uniform sampler2D uMeta;
 uniform sampler2D uAtlas;
+uniform sampler2D uPrevFrame;
 uniform vec2 uGrid;
 uniform float uAtlasCount;
 uniform vec3 uBaseBg;
 uniform float uLightMode;
+uniform float uCrossfade;
 
 float hash12(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -2482,6 +3439,11 @@ void main() {
     finalRgb = mix(volBg, glyphCol, mask * clamp(0.42 + dVal * 0.64, 0.0, 1.0));
   }
 
+  if (uCrossfade > 0.001) {
+    vec3 prevRgb = texture(uPrevFrame, vUv).rgb;
+    finalRgb = mix(finalRgb, prevRgb, uCrossfade);
+  }
+
   fragColor = vec4(clamp(finalRgb, 0.0, 1.0), 1.0);
 }
 `;
@@ -2537,6 +3499,7 @@ const SCENE_BG_VEC3 = Object.freeze({
   beach: hexToVec3(SCENE_PALETTES.beach.canvas),
   milkyway: hexToVec3(SCENE_PALETTES.milkyway.canvas),
   dragon: hexToVec3(SCENE_PALETTES.dragon.canvas),
+  kyoto: hexToVec3(SCENE_PALETTES.kyoto.canvas),
   off: hexToVec3(SCENE_PALETTES.off.canvas)
 });
 
@@ -2645,7 +3608,12 @@ export function createAsciiBackground({
   canvas.className = 'at-ascii-canvas';
   canvas.setAttribute('aria-hidden', 'true');
   canvas.setAttribute('data-ag-atelier-owned', '1');
-  canvas.style.transition = 'opacity 360ms cubic-bezier(0.22, 1, 0.36, 1)';
+  const syncCanvasOpacityTransition = () => {
+    canvas.style.transition = isReduced()
+      ? 'none'
+      : `opacity ${SCENE_CROSSFADE_MS}ms cubic-bezier(0.22, 1, 0.36, 1)`;
+  };
+  syncCanvasOpacityTransition();
   container.appendChild(canvas);
 
   const gl = canvas.getContext('webgl2', {
@@ -2678,6 +3646,15 @@ export function createAsciiBackground({
   let colorTex = null;
   let metaTex = null;
   let atlasTex = null;
+  let fadePrevFbo = null;
+  let fadePrevTex = null;
+  let fadePrevW = 0;
+  let fadePrevH = 0;
+  let dummyPrevTex = null;
+  let fadeActive = false;
+  let fadeStartMs = 0;
+  let fadeMix = 0;
+  let offClearTimer = 0;
   let contextLost = false;
   let fallback = null;
   const prewarmTimers = [];
@@ -2690,9 +3667,11 @@ export function createAsciiBackground({
     vpW: -1,
     vpH: -1,
     texturesDirty: true,
+    prevTexBound: null,
     postGridCols: -1,
     postGridRows: -1,
-    postScene: ''
+    postScene: '',
+    postCrossfade: -1
   };
 
   function resetGlState() {
@@ -2702,9 +3681,11 @@ export function createAsciiBackground({
     glState.vpW = -1;
     glState.vpH = -1;
     glState.texturesDirty = true;
+    glState.prevTexBound = null;
     glState.postGridCols = -1;
     glState.postGridRows = -1;
     glState.postScene = '';
+    glState.postCrossfade = -1;
   }
 
   function bindVaoCached() {
@@ -2740,8 +3721,83 @@ export function createAsciiBackground({
     underwater: FRAG_UNDERWATER,
     beach: FRAG_BEACH,
     milkyway: FRAG_MILKYWAY,
-    dragon: FRAG_DRAGON
+    dragon: FRAG_DRAGON,
+    kyoto: FRAG_KYOTO
   };
+
+  function cancelCrossfade() {
+    fadeActive = false;
+    fadeStartMs = 0;
+    fadeMix = 0;
+  }
+
+  function clearOffTimer() {
+    if (offClearTimer) {
+      window.clearTimeout(offClearTimer);
+      offClearTimer = 0;
+    }
+  }
+
+  function ensureDummyPrevTex() {
+    if (!gl || contextLost) return null;
+    if (dummyPrevTex) return dummyPrevTex;
+    dummyPrevTex = gl.createTexture();
+    gl.activeTexture(gl.TEXTURE3);
+    gl.bindTexture(gl.TEXTURE_2D, dummyPrevTex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 255]));
+    glState.prevTexBound = dummyPrevTex;
+    return dummyPrevTex;
+  }
+
+  function ensureFadePrevTarget() {
+    if (!gl || contextLost || canvas.width < 1 || canvas.height < 1) return false;
+    if (fadePrevFbo && fadePrevTex && fadePrevW === canvas.width && fadePrevH === canvas.height) {
+      return true;
+    }
+    if (fadePrevTex) {
+      gl.deleteTexture(fadePrevTex);
+      fadePrevTex = null;
+    }
+    if (fadePrevFbo) {
+      gl.deleteFramebuffer(fadePrevFbo);
+      fadePrevFbo = null;
+    }
+    fadePrevW = canvas.width;
+    fadePrevH = canvas.height;
+    // Always allocate on TEXTURE3 (never clobbering TEXTURE0..2 color/meta/atlas) and unbind before FBO attach
+    gl.activeTexture(gl.TEXTURE3);
+    fadePrevTex = createRenderTexture(gl, fadePrevW, fadePrevH, gl.LINEAR);
+    gl.bindTexture(gl.TEXTURE_2D, ensureDummyPrevTex());
+    glState.prevTexBound = dummyPrevTex;
+    fadePrevFbo = gl.createFramebuffer();
+    glState.fbo = undefined;
+    bindFboCached(fadePrevFbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, fadePrevTex, 0);
+    gl.drawBuffers([gl.COLOR_ATTACHMENT0]);
+    bindFboCached(null);
+    glState.texturesDirty = true;
+    return true;
+  }
+
+  function bindPrevTexture(tex) {
+    if (glState.prevTexBound !== tex) {
+      gl.activeTexture(gl.TEXTURE3);
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      glState.prevTexBound = tex;
+    }
+  }
+
+  function setCrossfadeUniform(val) {
+    if (!postEntry || !postEntry.uniforms) return;
+    if (Math.abs(glState.postCrossfade - val) > 0.0005) {
+      gl.uniform1f(postEntry.uniforms.uCrossfade, val);
+      glState.postCrossfade = val;
+    }
+  }
 
   function pollProgramReady(entry, isPost) {
     if (!gl || !entry || entry.failed) return false;
@@ -2755,16 +3811,21 @@ export function createAsciiBackground({
         uScene: gl.getUniformLocation(entry.prog, 'uScene'),
         uMeta: gl.getUniformLocation(entry.prog, 'uMeta'),
         uAtlas: gl.getUniformLocation(entry.prog, 'uAtlas'),
+        uPrevFrame: gl.getUniformLocation(entry.prog, 'uPrevFrame'),
         uGrid: gl.getUniformLocation(entry.prog, 'uGrid'),
         uAtlasCount: gl.getUniformLocation(entry.prog, 'uAtlasCount'),
         uBaseBg: gl.getUniformLocation(entry.prog, 'uBaseBg'),
-        uLightMode: gl.getUniformLocation(entry.prog, 'uLightMode')
+        uLightMode: gl.getUniformLocation(entry.prog, 'uLightMode'),
+        uCrossfade: gl.getUniformLocation(entry.prog, 'uCrossfade')
       };
       useProgramCached(entry.prog);
       gl.uniform1i(entry.uniforms.uScene, 0);
       gl.uniform1i(entry.uniforms.uMeta, 1);
       gl.uniform1i(entry.uniforms.uAtlas, 2);
+      gl.uniform1i(entry.uniforms.uPrevFrame, 3);
       gl.uniform1f(entry.uniforms.uAtlasCount, ATLAS_COUNT);
+      gl.uniform1f(entry.uniforms.uCrossfade, 0.0);
+      glState.postCrossfade = 0.0;
     } else {
       entry.uniforms = {
         uRes: gl.getUniformLocation(entry.prog, 'uRes'),
@@ -2808,16 +3869,22 @@ export function createAsciiBackground({
       uScene: gl.getUniformLocation(postEntry.prog, 'uScene'),
       uMeta: gl.getUniformLocation(postEntry.prog, 'uMeta'),
       uAtlas: gl.getUniformLocation(postEntry.prog, 'uAtlas'),
+      uPrevFrame: gl.getUniformLocation(postEntry.prog, 'uPrevFrame'),
       uGrid: gl.getUniformLocation(postEntry.prog, 'uGrid'),
       uAtlasCount: gl.getUniformLocation(postEntry.prog, 'uAtlasCount'),
       uBaseBg: gl.getUniformLocation(postEntry.prog, 'uBaseBg'),
-      uLightMode: gl.getUniformLocation(postEntry.prog, 'uLightMode')
+      uLightMode: gl.getUniformLocation(postEntry.prog, 'uLightMode'),
+      uCrossfade: gl.getUniformLocation(postEntry.prog, 'uCrossfade')
     };
     useProgramCached(postEntry.prog);
     gl.uniform1i(postEntry.uniforms.uScene, 0);
     gl.uniform1i(postEntry.uniforms.uMeta, 1);
     gl.uniform1i(postEntry.uniforms.uAtlas, 2);
+    gl.uniform1i(postEntry.uniforms.uPrevFrame, 3);
     gl.uniform1f(postEntry.uniforms.uAtlasCount, ATLAS_COUNT);
+    gl.uniform1f(postEntry.uniforms.uCrossfade, 0.0);
+    glState.postCrossfade = 0.0;
+    ensureDummyPrevTex();
     if (currentScene !== 'off') {
       kickCompileScene(currentScene);
     }
@@ -2858,7 +3925,9 @@ export function createAsciiBackground({
     if (metaTex) gl.deleteTexture(metaTex);
     if (fbo) gl.deleteFramebuffer(fbo);
 
+    gl.activeTexture(gl.TEXTURE0);
     colorTex = createRenderTexture(gl, fboW, fboH, gl.LINEAR);
+    gl.activeTexture(gl.TEXTURE1);
     metaTex = createRenderTexture(gl, fboW, fboH, gl.NEAREST);
     fbo = gl.createFramebuffer();
     glState.fbo = undefined;
@@ -2882,8 +3951,21 @@ export function createAsciiBackground({
     }
 
     glState.texturesDirty = true;
+    glState.prevTexBound = null;
     glState.postGridCols = -1;
     glState.postGridRows = -1;
+    if (fadePrevTex && (fadePrevW !== canvas.width || fadePrevH !== canvas.height)) {
+      cancelCrossfade();
+      gl.deleteTexture(fadePrevTex);
+      fadePrevTex = null;
+      if (fadePrevFbo) {
+        gl.deleteFramebuffer(fadePrevFbo);
+        fadePrevFbo = null;
+      }
+      fadePrevW = 0;
+      fadePrevH = 0;
+      glState.prevTexBound = null;
+    }
   }
 
   const glReady = initWebGL();
@@ -2925,8 +4007,71 @@ export function createAsciiBackground({
     gl.clear(gl.COLOR_BUFFER_BIT);
   }
 
-  function renderFrame(t) {
+  function drawPostPass(targetFbo, sceneName, mixPrev, prevTexToBind) {
+    const pu = postEntry.uniforms;
+    bindVaoCached();
+    bindFboCached(targetFbo);
+    setViewportCached(canvas.width, canvas.height);
+    useProgramCached(postEntry.prog);
+
+    if (glState.texturesDirty) {
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, colorTex);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, metaTex);
+      gl.activeTexture(gl.TEXTURE2);
+      gl.bindTexture(gl.TEXTURE_2D, atlasTex);
+      glState.texturesDirty = false;
+    }
+
+    bindPrevTexture(prevTexToBind || ensureDummyPrevTex());
+
+    if (glState.postGridCols !== cols || glState.postGridRows !== rows) {
+      gl.uniform2f(pu.uGrid, cols, rows);
+      glState.postGridCols = cols;
+      glState.postGridRows = rows;
+    }
+
+    if (glState.postScene !== sceneName) {
+      const bg3 = SCENE_BG_VEC3[sceneName] || SCENE_BG_VEC3.milkyway;
+      gl.uniform3f(pu.uBaseBg, bg3[0], bg3[1], bg3[2]);
+      gl.uniform1f(pu.uLightMode, (sceneName === 'beach' || sceneName === 'dragon') ? 1.0 : 0.0);
+      glState.postScene = sceneName;
+    }
+
+    setCrossfadeUniform(mixPrev);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  function captureOutgoingSceneSnapshot(sceneName, t) {
+    if (!glReady || contextLost || !postEntry || !postEntry.ready || !fbo || !atlasTex) return false;
+    if (sceneName === 'off' || W <= 0 || H <= 0) return false;
+    const prevEntry = sceneEntries[sceneName];
+    if (!prevEntry || !prevEntry.ready) return false;
+    if (!ensureFadePrevTarget()) return false;
+
+    const su = prevEntry.uniforms;
+    bindVaoCached();
+    bindFboCached(fbo);
+    setViewportCached(fboW, fboH);
+    useProgramCached(prevEntry.prog);
+    if (prevEntry.lastW !== fboW || prevEntry.lastH !== fboH) {
+      gl.uniform2f(su.uRes, fboW, fboH);
+      prevEntry.lastW = fboW;
+      prevEntry.lastH = fboH;
+    }
+    gl.uniform1f(su.uTime, t);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    // Render outgoing ASCII composite into fadePrevFbo while binding dummyPrevTex (zero feedback loop)
+    drawPostPass(fadePrevFbo, sceneName, 0.0, ensureDummyPrevTex());
+    bindFboCached(null);
+    return true;
+  }
+
+  function renderFrame(t, nowMs) {
     if (currentScene === 'off' || W <= 0 || H <= 0) {
+      cancelCrossfade();
       if (glReady && !contextLost) {
         clearWithSceneBase('off');
       } else if (fallback) {
@@ -2936,6 +4081,7 @@ export function createAsciiBackground({
     }
 
     if (!glReady || contextLost) {
+      cancelCrossfade();
       if (fallback) fallback.render(t);
       return true;
     }
@@ -2943,13 +4089,16 @@ export function createAsciiBackground({
     const entry = kickCompileScene(currentScene);
     if (!entry || !postEntry || !postEntry.ready || !fbo || !atlasTex) return false;
     if (!pollProgramReady(entry, false)) {
-      // Still compiling asynchronously in background; keep UI 100% responsive
-      clearWithSceneBase(currentScene);
+      // While the new shader compiles in background, hold the captured previous scene cleanly instead of flashing blank
+      if (fadeActive && fadePrevTex) {
+        drawPostPass(null, currentScene, 1.0, fadePrevTex);
+      } else {
+        clearWithSceneBase(currentScene);
+      }
       return false;
     }
 
     const su = entry.uniforms;
-    const pu = postEntry.uniforms;
 
     bindVaoCached();
 
@@ -2965,35 +4114,28 @@ export function createAsciiBackground({
     gl.uniform1f(su.uTime, t);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
-    // Pass 2: Normal- & Depth-Aware ASCII Post-Process -> Screen
-    bindFboCached(null);
-    setViewportCached(canvas.width, canvas.height);
-    useProgramCached(postEntry.prog);
-
-    if (glState.texturesDirty) {
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, colorTex);
-      gl.activeTexture(gl.TEXTURE1);
-      gl.bindTexture(gl.TEXTURE_2D, metaTex);
-      gl.activeTexture(gl.TEXTURE2);
-      gl.bindTexture(gl.TEXTURE_2D, atlasTex);
-      glState.texturesDirty = false;
+    // Compute smooth cubic ease-out crossfade weight (1.0 = outgoing scene -> 0.0 = incoming scene over 320ms)
+    let mixPrev = 0.0;
+    if (fadeActive && fadePrevTex && !isReduced()) {
+      const clockNow = typeof nowMs === 'number' && Number.isFinite(nowMs) ? nowMs : performance.now();
+      if (!fadeStartMs) {
+        fadeStartMs = clockNow;
+      }
+      const p = clamp((clockNow - fadeStartMs) / SCENE_CROSSFADE_MS, 0, 1);
+      if (p >= 1) {
+        cancelCrossfade();
+        mixPrev = 0.0;
+      } else {
+        const eased = 1 - Math.pow(1 - p, 3);
+        mixPrev = 1 - eased;
+        fadeMix = mixPrev;
+      }
+    } else if (fadeActive) {
+      cancelCrossfade();
     }
 
-    if (glState.postGridCols !== cols || glState.postGridRows !== rows) {
-      gl.uniform2f(pu.uGrid, cols, rows);
-      glState.postGridCols = cols;
-      glState.postGridRows = rows;
-    }
-
-    if (glState.postScene !== currentScene) {
-      const bg3 = SCENE_BG_VEC3[currentScene] || SCENE_BG_VEC3.milkyway;
-      gl.uniform3f(pu.uBaseBg, bg3[0], bg3[1], bg3[2]);
-      gl.uniform1f(pu.uLightMode, (currentScene === 'beach' || currentScene === 'dragon') ? 1.0 : 0.0);
-      glState.postScene = currentScene;
-    }
-
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    // Pass 2: Normal- & Depth-Aware ASCII Post-Process (+ optional GPU crossfade) -> Screen
+    drawPostPass(null, currentScene, mixPrev, mixPrev > 0.001 ? fadePrevTex : ensureDummyPrevTex());
     return true;
   }
 
@@ -3025,7 +4167,7 @@ export function createAsciiBackground({
     const entry = sceneEntries[currentScene];
     const waitingCompile = Boolean(entry && !entry.ready && !entry.failed);
 
-    if (!waitingCompile && lastNow && (now - lastNow) < (minInterval - 2)) {
+    if (!waitingCompile && !fadeActive && lastNow && (now - lastNow) < (minInterval - 2)) {
       raf = window.requestAnimationFrame(frame);
       return;
     }
@@ -3034,8 +4176,8 @@ export function createAsciiBackground({
     if (!isReduced()) {
       simT += dt;
     }
-    const painted = renderFrame(simT);
-    if (isReduced() && painted) {
+    const painted = renderFrame(simT, now);
+    if (isReduced() && painted && !fadeActive) {
       return;
     }
     raf = window.requestAnimationFrame(frame);
@@ -3061,6 +4203,13 @@ export function createAsciiBackground({
   const onContextLost = (e) => {
     e.preventDefault();
     contextLost = true;
+    cancelCrossfade();
+    clearOffTimer();
+    fadePrevTex = null;
+    fadePrevFbo = null;
+    dummyPrevTex = null;
+    fadePrevW = 0;
+    fadePrevH = 0;
     resetGlState();
     stop();
   };
@@ -3099,6 +4248,8 @@ export function createAsciiBackground({
 
   const onMq = (e) => {
     osReduced = e.matches;
+    syncCanvasOpacityTransition();
+    if (isReduced()) cancelCrossfade();
     stop();
     start();
   };
@@ -3130,21 +4281,72 @@ export function createAsciiBackground({
     setScene(next) {
       const s = VALID_SCENES.has(next) ? next : 'milkyway';
       if (s === currentScene) return;
-      currentScene = s;
-      canvas.style.opacity = currentScene === 'off' ? '0' : String(currentOpacity);
-      if (currentScene !== 'off') {
-        kickCompileScene(currentScene);
+      const prevScene = currentScene;
+      clearOffTimer();
+      syncCanvasOpacityTransition();
+
+      // World -> Off: let compositor smoothly fade canvas opacity to 0 over 320ms before clearing
+      if (s === 'off') {
+        cancelCrossfade();
+        currentScene = 'off';
+        stop();
+        canvas.style.opacity = '0';
+        if (isReduced() || paused || prevScene === 'off') {
+          renderFrame(simT);
+        } else {
+          offClearTimer = window.setTimeout(() => {
+            offClearTimer = 0;
+            if (!destroyed && currentScene === 'off') {
+              renderFrame(simT);
+            }
+          }, SCENE_CROSSFADE_MS + 30);
+        }
+        return;
       }
+
+      // World -> World GPU crossfade (320ms cubic ease-out, zero motion when Still mode / reduced-motion is on)
+      const canGpuCrossfade =
+        !isReduced() &&
+        !paused &&
+        !document.hidden &&
+        glReady &&
+        !contextLost &&
+        prevScene !== 'off' &&
+        W > 0 &&
+        H > 0;
+
+      if (canGpuCrossfade) {
+        const nowMs = performance.now();
+        const midEarlyFade = fadeActive && fadePrevTex && fadeStartMs > 0 && (nowMs - fadeStartMs) < 110;
+        if (midEarlyFade) {
+          // Rapid scene hopping: keep the initial outgoing frame and start a clean 320ms dissolve to the final target
+          fadeStartMs = 0;
+          fadeMix = 1.0;
+        } else if (captureOutgoingSceneSnapshot(prevScene, simT)) {
+          fadeActive = true;
+          fadeStartMs = 0;
+          fadeMix = 1.0;
+        } else {
+          cancelCrossfade();
+        }
+      } else {
+        cancelCrossfade();
+      }
+
+      currentScene = s;
+      canvas.style.opacity = String(currentOpacity);
+      kickCompileScene(currentScene);
       if (paused) {
         stop();
         return;
       }
-      const painted = renderFrame(simT);
-      if (currentScene === 'off' || (isReduced() && painted)) {
+      const nowMs = performance.now();
+      const painted = renderFrame(simT, nowMs);
+      if (isReduced() && painted) {
         stop();
         return;
       }
-      lastNow = painted ? performance.now() : 0;
+      lastNow = painted ? nowMs : 0;
       if (!raf) start();
     },
     setOpacity(next) {
@@ -3180,6 +4382,8 @@ export function createAsciiBackground({
     },
     setReducedMotion(next) {
       userReduced = Boolean(next);
+      syncCanvasOpacityTransition();
+      if (isReduced()) cancelCrossfade();
       stop();
       if (!paused) start();
     },
@@ -3213,12 +4417,16 @@ export function createAsciiBackground({
         cols,
         rows,
         parallelCompile: Boolean(parallelExt),
-        targetFps: active ? (windowFocused ? ACTIVE_FPS : BLURRED_FPS) : 0
+        targetFps: active ? (windowFocused ? ACTIVE_FPS : BLURRED_FPS) : 0,
+        crossfading: fadeActive,
+        crossfadeDurationMs: SCENE_CROSSFADE_MS
       };
     },
     destroy() {
       if (destroyed) return;
       destroyed = true;
+      cancelCrossfade();
+      clearOffTimer();
       stop();
       if (resizeTimer) {
         window.clearTimeout(resizeTimer);
@@ -3245,7 +4453,12 @@ export function createAsciiBackground({
           gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, null, 0);
           gl.bindFramebuffer(gl.FRAMEBUFFER, null);
         }
-        for (let unit = 0; unit < 3; unit += 1) {
+        if (fadePrevFbo) {
+          gl.bindFramebuffer(gl.FRAMEBUFFER, fadePrevFbo);
+          gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, null, 0);
+          gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        }
+        for (let unit = 0; unit < 4; unit += 1) {
           gl.activeTexture(gl.TEXTURE0 + unit);
           gl.bindTexture(gl.TEXTURE_2D, null);
         }
@@ -3267,8 +4480,13 @@ export function createAsciiBackground({
         if (colorTex) { gl.deleteTexture(colorTex); colorTex = null; }
         if (metaTex) { gl.deleteTexture(metaTex); metaTex = null; }
         if (atlasTex) { gl.deleteTexture(atlasTex); atlasTex = null; }
+        if (fadePrevTex) { gl.deleteTexture(fadePrevTex); fadePrevTex = null; }
+        if (dummyPrevTex) { gl.deleteTexture(dummyPrevTex); dummyPrevTex = null; }
+        if (fadePrevFbo) { gl.deleteFramebuffer(fadePrevFbo); fadePrevFbo = null; }
         if (fbo) { gl.deleteFramebuffer(fbo); fbo = null; }
         if (vao) { gl.deleteVertexArray(vao); vao = null; }
+        fadePrevW = 0;
+        fadePrevH = 0;
       }
       resetGlState();
       if (fallback) {

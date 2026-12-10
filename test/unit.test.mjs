@@ -53,7 +53,7 @@ import {
 } from '../src/cli/start.mjs';
 import { parseSetupArgs, startSetupServer } from '../src/cli/setup.mjs';
 import { ICON_NAMES } from '../src/ui/icons.mjs';
-import { SCENE_PALETTES, getSceneColors } from '../src/effects/ascii-canvas.mjs';
+import { SCENE_PALETTES, SCENE_CROSSFADE_MS, getSceneColors } from '../src/effects/ascii-canvas.mjs';
 import { isLightEffortScene } from '../src/effects/effort-slider.mjs';
 import {
   SOUND_IDS,
@@ -113,7 +113,7 @@ test('schema v4: DEFAULT_CONFIG is scene-driven (no palette or mode keys) and VA
   assert.ok(Object.isFrozen(DEFAULT_CONFIG));
   assert.equal(Object.hasOwn(DEFAULT_CONFIG, 'palette'), false);
   assert.equal(Object.hasOwn(DEFAULT_CONFIG, 'mode'), false);
-  assert.deepEqual([...VALID_ASCII_SCENES], ['off', 'underwater', 'beach', 'milkyway', 'dragon']);
+  assert.deepEqual([...VALID_ASCII_SCENES], ['off', 'underwater', 'beach', 'milkyway', 'dragon', 'kyoto']);
   assert.equal(VALID_SCENES, VALID_ASCII_SCENES);
   assert.deepEqual([...VALID_EFFORT_LEVELS], ['low', 'medium', 'high', 'xhigh']);
   assert.ok(Object.isFrozen(VALID_SOUND_PROFILES));
@@ -128,7 +128,7 @@ test('schema v4: DEFAULT_CONFIG is scene-driven (no palette or mode keys) and VA
   assert.equal(DEFAULT_CONFIG.effortLevel, 'high');
   assert.equal(DEFAULT_CONFIG.soundEffects, true);
   assert.equal(DEFAULT_CONFIG.soundVolume, 0.65);
-  assert.equal(DEFAULT_CONFIG.soundProfile, 'full');
+  assert.equal(DEFAULT_CONFIG.soundProfile, 'focused');
   assert.equal(DEFAULT_CONFIG.completionChime, true);
   assert.equal(DEFAULT_CONFIG.thinkingPulse, true);
   assert.equal(DEFAULT_CONFIG.reducedMotion, false);
@@ -196,7 +196,7 @@ test('schema v4: sanitizeConfig clamps numbers, strips legacy palette/mode clean
     effortLevel: 'high',
     soundEffects: true,
     soundVolume: 1,
-    soundProfile: 'full',
+    soundProfile: 'focused',
     completionChime: true,
     thinkingPulse: true,
     reducedMotion: false,
@@ -331,6 +331,7 @@ test('effort-slider: beach and dragon are treated as light daylight scenes while
   assert.equal(isLightEffortScene('dragon'), true);
   assert.equal(isLightEffortScene('milkyway'), false);
   assert.equal(isLightEffortScene('underwater'), false);
+  assert.equal(isLightEffortScene('kyoto'), false);
   assert.equal(isLightEffortScene('off'), false);
   assert.equal(isLightEffortScene('bogus'), false);
   assert.equal(isLightEffortScene(null), false);
@@ -1739,7 +1740,7 @@ test('message boxes: table-aware expansion CSS survives compactCss and bundle co
 test('sound engine v5: focused vs full profile filtering, hidden-tab completion/approval chimes, debounce, and full onended node disconnect', async () => {
   // NOOP_SOUND_ENGINE exposes new methods and stats fields cleanly
   const noopStats = NOOP_SOUND_ENGINE.getStats();
-  assert.equal(noopStats.profile, 'full');
+  assert.equal(noopStats.profile, 'focused');
   assert.equal(noopStats.completionChime, false);
   assert.doesNotThrow(() => {
     NOOP_SOUND_ENGINE.setProfile('focused');
@@ -1896,31 +1897,35 @@ test('sound engine v5: focused vs full profile filtering, hidden-tab completion/
     assert.equal(engine.getStats().profile, 'focused');
     assert.equal(engine.getStats().completionChime, true);
 
-    // In 'focused' profile, high-frequency UI chatter is suppressed
+    // In 'focused' profile, high-frequency UI chatter & effort scrub are suppressed
     engine.playTap();
     engine.playOpen();
     engine.playClose();
     engine.playToggle(true);
     engine.playSliderTick(0.4);
-    assert.equal(startedShots.length, 0, 'Focused profile must suppress UI chatter cues');
-
-    // Effort cues, message send (2 layered clips), and scene switch stay active in 'focused' profile
-    engine.playEffortStep('high', 'medium');
     engine.playEffortScrub(0.9);
+    assert.equal(startedShots.length, 0, 'Focused profile must suppress UI chatter and effort scrub cues');
+
+    // Volume preview tick still works calmly in 'focused' profile
+    engine.playSliderTick(0.65, { preview: true });
+    assert.equal(startedShots.length, 1, 'Volume preview tick must still provide feedback in focused profile');
+
+    // Effort step cues, message send, and scene switch stay active in 'focused' profile
+    engine.playEffortStep('high', 'medium');
     engine.playMessageSend();
     engine.playSceneSwitch('dragon');
     assert.equal(startedShots.length, 4, 'Focused profile must keep effort/send/scene cues active');
     assert.equal(startedShots[2].tag, 'message-send', 'playMessageSend must play dedicated message-send clip');
 
-    // Switching to 'full' re-enables UI chatter cues
+    // Switching to 'full' re-enables Atelier popover & scrub cues
     engine.setProfile('full');
     assert.equal(engine.getStats().profile, 'full');
     engine.playTap();
     engine.playOpen();
     engine.playClose();
     engine.playToggle(false);
-    engine.playSliderTick(0.6);
-    assert.equal(startedShots.length, 9, 'Full profile must play all UI chatter cues');
+    engine.playEffortScrub(0.6);
+    assert.equal(startedShots.length, 9, 'Full profile must play optional Atelier popover & scrub cues');
 
     // Node disconnect check on onended: playSceneSwitch('dragon') creates src + biquad filter + gain
     const sceneShot = startedShots[3];
@@ -1957,14 +1962,14 @@ test('sound engine v5: focused vs full profile filtering, hidden-tab completion/
 
     const countBeforeApproval = startedShots.length;
     engine.playApprovalNeeded();
-    assert.equal(startedShots.length, countBeforeApproval + 2, 'playApprovalNeeded must play 2-clip cadence even when document.hidden === true');
+    assert.equal(startedShots.length, countBeforeApproval + 1, 'playApprovalNeeded must play a single calm chime even when document.hidden === true');
     assert.deepEqual(
       startedShots.slice(countBeforeApproval).map((s) => s.tag),
-      ['astral-open', 'effort-2-liquid']
+      ['effort-2-liquid']
     );
-    // Debounce (<1500ms) prevents double-fire
+    // Debounce (<2400ms) prevents double-fire
     engine.playApprovalNeeded();
-    assert.equal(startedShots.length, countBeforeApproval + 2, 'playApprovalNeeded must debounce rapid duplicate calls');
+    assert.equal(startedShots.length, countBeforeApproval + 1, 'playApprovalNeeded must debounce rapid duplicate calls');
 
     // Disabling completionChime suppresses chimes cleanly (even after waiting past debounce via fresh engine)
     const quietChimeEngine = createSoundEngine({
@@ -3171,12 +3176,26 @@ test('runtime v6: chat/project switches suppress phantom chimes, synthetic click
   await flushTimers();
   assert.equal(playedClips.length, 0, 'Synthetic programmatic click (isTrusted: false) must never play tap audio');
 
-  // Trusted click on the same row plays astral-tap ONCE
+  // Trusted click on generic sidebar/UI row stays silent (no noisy global click chatter)
   for (const fn of docListeners.get('click') || []) {
     fn({ isTrusted: true, target: fakeRow });
   }
   await flushTimers();
-  assert.deepEqual(playedClips, [tagForClip('astral-tap')], 'Trusted click plays astral-tap once');
+  assert.deepEqual(playedClips, [], 'Generic sidebar/UI clicks must stay silent even in full profile');
+
+  // Trusted click on send button plays message-send once
+  const fakeSendBtn = makeNoopEl({
+    tagName: 'BUTTON',
+    closest(sel) {
+      if (sel.includes('send-button')) return fakeSendBtn;
+      return null;
+    },
+  });
+  for (const fn of docListeners.get('click') || []) {
+    fn({ isTrusted: true, target: fakeSendBtn });
+  }
+  await flushTimers();
+  assert.deepEqual(playedClips, [tagForClip('message-send')], 'Trusted send button click plays message-send once');
 
   // Genuine completion in the SAME conversation after settle window STILL plays task-complete once
   mockNowMs += 2000;
@@ -3214,4 +3233,47 @@ test('runtime v6: chat/project switches suppress phantom chimes, synthetic click
   assert.equal((navListeners.get('currententrychange') || new Set()).size, 0, 'destroy() must unregister navigation listener');
   assert.equal((winListeners.get('popstate') || new Set()).size, 0, 'destroy() must unregister popstate listener');
   assert.equal((winListeners.get('hashchange') || new Set()).size, 0, 'destroy() must unregister hashchange listener');
+});
+
+test('kyoto & crossfade v6: Kyoto Rain warm-dark palette/tokens/shader, sound portal, and 320ms GPU crossfade', async () => {
+  // 1. Schema & palette contract for kyoto
+  assert.equal(SCENE_CROSSFADE_MS, 320, 'Scene crossfade duration must match --at-dur-mode (320ms)');
+  assert.equal(getPaletteForScene('kyoto'), 'kyoto');
+  assert.equal(sanitizeConfig({ asciiScene: 'kyoto' }).asciiScene, 'kyoto');
+  assert.ok(SCENE_PALETTES.kyoto && Object.isFrozen(SCENE_PALETTES.kyoto));
+  assert.equal(SCENE_PALETTES.kyoto.id, 'kyoto');
+  assert.equal(getSceneColors('kyoto'), SCENE_PALETTES.kyoto);
+  assert.ok(hexLuminance(SCENE_PALETTES.kyoto.canvas) < 0.12, 'Kyoto Rain canvas must be warm low-luminance dark');
+  assert.ok(hexLuminance(SCENE_PALETTES.kyoto.text) > 0.80, 'Kyoto Rain ivory parchment text must be high contrast');
+
+  // 2. Compiled bundle contains FRAG_KYOTO, uCrossfade, uPrevFrame, Kyoto Rain label, and warm dark token block
+  const kyotoBundle = buildInjectBundle({
+    rootDir: ROOT_DIR,
+    config: { asciiScene: 'kyoto', effortLevel: 'high' },
+  });
+  assert.doesNotThrow(() => new vm.Script(kyotoBundle, { filename: 'atelier-bundle-kyoto.js' }));
+  assert.ok(kyotoBundle.includes('"asciiScene":"kyoto"'), 'Kyoto bundle should embed kyoto asciiScene');
+  assert.ok(kyotoBundle.includes('FRAG_KYOTO'), 'Bundle should include FRAG_KYOTO shader');
+  assert.ok(kyotoBundle.includes('uCrossfade') && kyotoBundle.includes('uPrevFrame'), 'Pass 2 should include GPU crossfade uniforms');
+  assert.ok(kyotoBundle.includes('Kyoto Rain'), 'Bundle should include Kyoto Rain settings card label');
+  assert.match(
+    kyotoBundle,
+    /data-ag-scene=\\"kyoto\\"[^{]*\{[^}]*color-scheme:\s*dark/,
+    'Kyoto token block in compiled bundle should declare color-scheme: dark'
+  );
+
+  // 3. FXC anti-unroll invariant: every `for (` loop in FRAG_KYOTO must start from a loopZero()-derived variable
+  const asciiSrc = await fs.readFile(path.join(ROOT_DIR, 'src/effects/ascii-canvas.mjs'), 'utf8');
+  const kyotoStart = asciiSrc.indexOf('const FRAG_KYOTO = GLSL_COMMON +');
+  const postStart = asciiSrc.indexOf('const FRAG_ASCII_POST =');
+  assert.ok(kyotoStart > 0 && postStart > kyotoStart);
+  const kyotoShader = asciiSrc.slice(kyotoStart, postStart);
+  const loopMatches = [...kyotoShader.matchAll(/for\s*\(\s*int\s+\w+\s*=\s*([^;]+);/g)];
+  assert.ok(loopMatches.length >= 3, 'Expected multiple procedural loops in FRAG_KYOTO');
+  for (const m of loopMatches) {
+    assert.ok(
+      !/^\d+$/.test(m[1].trim()),
+      `FRAG_KYOTO loop initializer "${m[1].trim()}" must use loopZero()-guarded start variable to avoid D3D11 FXC unrolling`
+    );
+  }
 });

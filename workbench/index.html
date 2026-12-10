@@ -12,7 +12,7 @@
       var rm = params.get('reducedMotion');
       var effort = params.get('effort');
 
-      if (scene === 'off' || scene === 'underwater' || scene === 'beach' || scene === 'milkyway' || scene === 'dragon') {
+      if (scene === 'off' || scene === 'underwater' || scene === 'beach' || scene === 'milkyway' || scene === 'dragon' || scene === 'kyoto') {
         root.setAttribute('data-ag-scene', scene);
       }
       if (effort === 'low' || effort === 'medium' || effort === 'high' || effort === 'xhigh') {
@@ -1780,11 +1780,8 @@
       modelPanelEl.setAttribute('aria-hidden', state.menuOpen ? 'false' : 'true');
       modelTriggerEl.setAttribute('aria-expanded', state.menuOpen ? 'true' : 'false');
 
-      if (state.menuOpen && soundEngine) {
-        soundEngine.playOpen();
-      } else if (!state.menuOpen && soundEngine) {
+      if (!state.menuOpen && soundEngine) {
         soundEngine.setCosmosStream(false);
-        soundEngine.playClose();
       }
 
       if (state.menuOpen && effortSlider) {

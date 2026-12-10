@@ -7,7 +7,7 @@
  * Pure ESM with zero Node built-in imports so it runs identically in Node.js and browsers.
  */
 
-export const VALID_ASCII_SCENES = Object.freeze(['off', 'underwater', 'beach', 'milkyway', 'dragon']);
+export const VALID_ASCII_SCENES = Object.freeze(['off', 'underwater', 'beach', 'milkyway', 'dragon', 'kyoto']);
 export const VALID_SCENES = VALID_ASCII_SCENES;
 export const VALID_EFFORT_LEVELS = Object.freeze(['low', 'medium', 'high', 'xhigh']);
 export const VALID_SOUND_PROFILES = Object.freeze(['focused', 'full']);
@@ -17,6 +17,7 @@ export const SCENE_PALETTE_MAP = Object.freeze({
   underwater: 'underwater',
   beach: 'beach',
   dragon: 'dragon',
+  kyoto: 'kyoto',
   off: 'off'
 });
 
@@ -30,7 +31,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   effortLevel: 'high',
   soundEffects: true,
   soundVolume: 0.65,
-  soundProfile: 'full',
+  soundProfile: 'focused',
   completionChime: true,
   thinkingPulse: true,
   reducedMotion: false
@@ -94,7 +95,7 @@ function sanitizeWithFallback(raw, fallback) {
 /**
  * Derives the active token theme name directly from the background scene.
  * @param {unknown} scene
- * @returns {'milkyway' | 'underwater' | 'beach' | 'dragon' | 'off'}
+ * @returns {'milkyway' | 'underwater' | 'beach' | 'dragon' | 'kyoto' | 'off'}
  */
 export function getPaletteForScene(scene) {
   return typeof scene === 'string' && Object.hasOwn(SCENE_PALETTE_MAP, scene)

@@ -2,9 +2,9 @@
    Antigravity Atelier v0.4 — Quiet Luxury Scene-Driven Design Tokens
    Palette, optical glass materiality, specular bevels, and ambient elevation
    automatically follow data-ag-scene ("milkyway" | "underwater" | "beach" |
-   "dragon" | "off"). Strictly scoped to [data-ag-atelier="1"] so removing
+   "dragon" | "kyoto" | "off"). Strictly scoped to [data-ag-atelier="1"] so removing
    the attribute instantly restores stock Antigravity UI cleanly.
-   Zero external font URLs. WCAG AA >= 4.5:1 verified across all 5 scenes.
+   Zero external font URLs. WCAG AA >= 4.5:1 verified across all 6 scenes.
    ========================================================================== */
 
 [data-ag-atelier="1"],
@@ -789,6 +789,186 @@
   --at-thinking-xhigh-glow: rgba(88, 54, 202, 0.28);
 
   color-scheme: light;
+}
+
+[data-ag-atelier="1"][data-ag-scene="kyoto"] {
+  /* Scene: Kyoto Rain — Warm Smoked Cedar, Burnished Amber Lantern & Low-Blue-Light Sanctuary */
+  --at-sidebar: rgba(18, 14, 13, 0.78);
+  --at-sidebar-solid: #120E0D;
+  --at-canvas: #100C0B;
+  --at-card: #1D1715;
+  --at-raised: #28201C;
+  --at-code-bg: rgba(15, 11, 10, 0.92);
+
+  --at-scrim-center: rgba(15, 11, 10, 0.26);
+  --at-scrim-edge: rgba(15, 11, 10, 0);
+
+  --at-surface-glass: rgba(20, 15, 13, 0.78);
+  --at-surface-panel: rgba(23, 18, 15, 0.87);
+  --at-surface-popover: rgba(24, 18, 15, 0.92);
+  --at-glass-tint: rgba(20, 15, 13, 0.77);
+  --at-glass-tint-chrome: rgba(18, 14, 12, 0.79);
+  --at-glass-tint-strong: rgba(22, 17, 14, 0.88);
+  --at-glass-tint-popover: rgba(23, 17, 15, 0.92);
+  --at-glass-tint-code: rgba(14, 10, 9, 0.93);
+  --at-glass-filter: blur(14px) saturate(132%) brightness(0.72);
+  --at-glass-filter-chrome: blur(16px) saturate(134%) brightness(0.72);
+  --at-glass-filter-popover: blur(18px) saturate(138%) brightness(0.68);
+  --at-glass-filter-code: blur(12px) saturate(124%) brightness(0.68);
+
+  /* Translucent smoked-cedar frosted liquid-glass message boxes */
+  --at-msg-box-rgb-top: 28, 21, 18;
+  --at-msg-box-rgb-bot: 18, 14, 12;
+  --at-msg-box-user-rgb-top: 44, 30, 22;
+  --at-msg-box-user-rgb-bot: 27, 19, 15;
+  --at-msg-box-toolbar-rgb: 24, 18, 15;
+  --at-msg-box-border: rgba(255, 224, 184, 0.145);
+  --at-msg-box-toolbar-border: rgba(255, 224, 184, 0.165);
+  --at-msg-box-filter: blur(16px) saturate(136%) brightness(0.84);
+  --at-msg-box-toolbar-filter: blur(14px) saturate(134%) brightness(0.84);
+  --at-msg-box-shadow:
+    inset 0 1px 0 rgba(255, 232, 198, 0.14),
+    0 12px 32px rgba(8, 4, 2, 0.42),
+    0 2px 6px rgba(8, 4, 2, 0.26);
+  --at-msg-box-user-shadow:
+    inset 0 1px 0 rgba(255, 226, 184, 0.17),
+    0 8px 22px rgba(8, 4, 2, 0.34);
+  --at-msg-box-toolbar-shadow:
+    inset 0 1px 0 rgba(255, 232, 198, 0.12),
+    0 4px 12px rgba(8, 4, 2, 0.30);
+
+  /* Warm lantern-parchment hairlines & subtle specular bevels */
+  --at-border: rgba(255, 224, 184, 0.10);
+  --at-border-strong: rgba(255, 224, 184, 0.18);
+  --at-hairline-subtle: rgba(255, 224, 184, 0.072);
+  --at-glass-edge: rgba(255, 224, 184, 0.11);
+  --at-glass-edge-popover: rgba(255, 224, 184, 0.155);
+  --at-glass-spec: rgba(255, 234, 202, 0.11);
+  --at-glass-spec-strong: rgba(255, 238, 210, 0.155);
+  --at-glass-inner-ring: rgba(255, 232, 200, 0.028);
+  --at-glass-sheen: linear-gradient(
+    180deg,
+    rgba(255, 234, 204, 0.052) 0%,
+    rgba(255, 234, 204, 0.012) 30%,
+    rgba(255, 234, 204, 0) 62%,
+    rgba(255, 234, 204, 0.016) 100%
+  );
+  --at-glass-caustic: radial-gradient(
+    115% 75% at 0% 0%,
+    rgba(255, 206, 148, 0.068) 0%,
+    rgba(255, 206, 148, 0) 48%
+  );
+  --at-inset-hi: inset 0 1px 0 rgba(255, 232, 200, 0.105);
+
+  --at-shadow-card:
+    inset 0 1px 0 var(--at-glass-spec),
+    inset 0 0 0 1px var(--at-glass-inner-ring),
+    0 16px 38px rgba(8, 4, 2, 0.48),
+    0 4px 12px rgba(8, 4, 2, 0.30),
+    0 1px 2px rgba(0, 0, 0, 0.26);
+  --at-shadow-composer:
+    inset 0 1px 0 var(--at-glass-spec-strong),
+    inset 0 0 0 1px var(--at-glass-inner-ring),
+    0 18px 44px rgba(8, 4, 2, 0.54),
+    0 5px 14px rgba(8, 4, 2, 0.32),
+    0 1px 2px rgba(0, 0, 0, 0.30);
+  --at-shadow-composer-focus:
+    inset 0 1px 0 rgba(255, 224, 182, 0.22),
+    0 0 0 3px rgba(234, 162, 78, 0.18),
+    0 22px 52px rgba(8, 4, 2, 0.60),
+    0 6px 16px rgba(8, 4, 2, 0.34);
+  --at-shadow-float:
+    inset 0 1px 0 var(--at-glass-spec-strong),
+    inset 0 0 0 1px rgba(255, 232, 200, 0.035),
+    0 26px 60px rgba(6, 3, 2, 0.66),
+    0 8px 20px rgba(6, 3, 2, 0.40),
+    0 1px 3px rgba(0, 0, 0, 0.32);
+  --at-shadow-sidebar:
+    inset -1px 0 0 rgba(255, 228, 192, 0.04),
+    12px 0 36px rgba(6, 3, 2, 0.30);
+
+  --at-hover-bg: rgba(255, 226, 188, 0.068);
+  --at-hover-subtle: rgba(255, 226, 188, 0.042);
+  --at-control-bg: rgba(255, 226, 188, 0.098);
+  --at-control-muted: rgba(255, 226, 188, 0.060);
+  --at-control-strong: rgba(255, 226, 188, 0.155);
+  --at-sidebar-hover: rgba(255, 226, 188, 0.112);
+  --at-sidebar-muted: rgba(255, 226, 188, 0.064);
+  --at-active-row-bg: linear-gradient(180deg, rgba(255, 224, 184, 0.105) 0%, rgba(255, 224, 184, 0.046) 100%);
+  --at-active-row-shadow:
+    inset 0 1px 0 rgba(255, 234, 204, 0.13),
+    inset 0 0 0 1px rgba(255, 224, 184, 0.065),
+    0 2px 8px rgba(6, 3, 2, 0.24);
+  --at-chip-bg: rgba(255, 226, 188, 0.058);
+  --at-trigger-bg: linear-gradient(180deg, rgba(255, 226, 188, 0.080) 0%, rgba(255, 226, 188, 0.034) 100%);
+  --at-trigger-hover-bg: linear-gradient(180deg, rgba(255, 226, 188, 0.125) 0%, rgba(255, 226, 188, 0.058) 100%);
+  --at-user-tint: rgba(234, 162, 78, 0.13);
+  --at-user-border: rgba(255, 212, 160, 0.19);
+  --at-recessed-bg: rgba(10, 7, 6, 0.50);
+  --at-code-header-bg: linear-gradient(180deg, rgba(255, 226, 188, 0.052) 0%, rgba(255, 226, 188, 0.018) 100%);
+  --at-code-header-border: rgba(255, 224, 184, 0.08);
+  --at-scene-card-bg: #120D0C;
+  --at-scene-label-bg: rgba(26, 19, 16, 0.95);
+
+  --at-range-track: rgba(255, 224, 184, 0.155);
+  --at-range-fill-start: #C87932;
+  --at-range-thumb-bg: linear-gradient(180deg, #FDF6EC 0%, #E2D1BC 100%);
+  --at-range-thumb-border: rgba(255, 240, 218, 0.72);
+  --at-switch-track: rgba(255, 224, 184, 0.125);
+  --at-switch-thumb-bg: linear-gradient(180deg, #FCF4E8 0%, #DECBB3 100%);
+  --at-seg-bg: rgba(10, 7, 6, 0.56);
+  --at-seg-border: rgba(255, 224, 184, 0.11);
+  --at-seg-active-bg: linear-gradient(180deg, rgba(234, 162, 78, 0.30) 0%, rgba(200, 121, 50, 0.19) 100%);
+  --at-seg-active-border: rgba(246, 192, 118, 0.46);
+  --at-seg-active-shadow:
+    inset 0 1px 0 rgba(255, 238, 210, 0.24),
+    0 1px 4px rgba(8, 4, 2, 0.32);
+  --at-seg-active-text: #F8EFE4;
+  --at-scrollbar-thumb: rgba(244, 214, 178, 0.19);
+  --at-scrollbar-thumb-hover: rgba(244, 214, 178, 0.33);
+
+  /* High-contrast warm ivory-parchment inks (WCAG AA >= 6:1 muted, > 15:1 body) */
+  --at-text: #F8EFE4;
+  --at-text-2: #D8C7B4;
+  --at-muted: #AA9680;
+
+  /* Burnished Lantern Amber accent */
+  --at-accent: #EAA24E;
+  --at-accent-2: #C87932;
+  --at-accent-fg: #18100A;
+  --at-accent-soft: rgba(234, 162, 78, 0.16);
+  --at-accent-glow: rgba(234, 162, 78, 0.34);
+  --at-selection-bg: rgba(234, 162, 78, 0.28);
+  --at-focus-ring: rgba(234, 162, 78, 0.64);
+
+  --at-diff-add: #6CD098;
+  --at-diff-add-bg: rgba(108, 208, 152, 0.13);
+  --at-diff-del: #F27C74;
+  --at-diff-del-bg: rgba(242, 124, 116, 0.13);
+
+  /* Warm low-blue-light syntax palette */
+  --at-tok-kw: #F0A35E;
+  --at-tok-fn: #F6D28B;
+  --at-tok-str: #8FD19E;
+  --at-tok-type: #99C9E8;
+  --at-tok-num: #EE8B72;
+  --at-tok-com: #9B8776;
+
+  --at-effort-low: #A8DFF5;
+  --at-effort-med: #77D8C0;
+  --at-effort-high: #F5AD7A;
+  --at-effort-xhigh: #D8B9FA;
+
+  --at-thinking-low-rim: linear-gradient(135deg, rgba(168, 223, 245, 0.94) 0%, rgba(168, 223, 245, 0.46) 50%, rgba(212, 242, 255, 0.92) 100%);
+  --at-thinking-med-rim: linear-gradient(135deg, rgba(119, 216, 192, 0.94) 0%, rgba(92, 196, 168, 0.46) 50%, rgba(168, 238, 220, 0.92) 100%);
+  --at-thinking-high-rim: linear-gradient(135deg, rgba(246, 178, 102, 0.95) 0%, rgba(234, 162, 78, 0.48) 50%, rgba(255, 218, 160, 0.94) 100%);
+  --at-thinking-xhigh-rim: linear-gradient(90deg, rgba(248, 190, 112, 0.95) 0%, rgba(242, 134, 102, 0.95) 20%, rgba(226, 146, 218, 0.95) 40%, rgba(164, 176, 252, 0.95) 60%, rgba(116, 224, 206, 0.95) 80%, rgba(248, 190, 112, 0.95) 100%);
+  --at-thinking-low-glow: rgba(154, 216, 244, 0.28);
+  --at-thinking-med-glow: rgba(112, 212, 186, 0.28);
+  --at-thinking-high-glow: rgba(234, 162, 78, 0.30);
+  --at-thinking-xhigh-glow: rgba(234, 162, 118, 0.32);
+
+  color-scheme: dark;
 }
 
 [data-ag-atelier="1"][data-ag-scene="off"] {

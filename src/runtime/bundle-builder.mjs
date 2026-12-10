@@ -964,8 +964,7 @@ ${compiledModules}
     };
   }
 
-  function teardownEffortSlider(playCloseCue = false) {
-    const hadSlider = Boolean(effortSliderController);
+  function teardownEffortSlider() {
     clearSubmenuGuards();
     if (effortSliderController) {
       try { effortSliderController.destroy(); } catch {}
@@ -973,9 +972,6 @@ ${compiledModules}
     }
     if (soundController) {
       soundController.setCosmosStream(false);
-      if (playCloseCue && hadSlider) {
-        soundController.playClose();
-      }
     }
     if (effortMountEl) {
       effortMountEl.remove();
@@ -988,7 +984,7 @@ ${compiledModules}
   function reconcileModelSelectorPanel() {
     if (!currentConfig.effortSlider) {
       if (effortSliderController) {
-        teardownEffortSlider(false);
+        teardownEffortSlider();
       }
       return;
     }
@@ -996,7 +992,7 @@ ${compiledModules}
     const found = findNativeEffortPanel(document);
     if (!found || !found.panelEl || !found.panelEl.isConnected) {
       if (effortSliderController) {
-        teardownEffortSlider(true);
+        teardownEffortSlider();
       }
       return;
     }
@@ -2123,30 +2119,6 @@ ${compiledModules}
     );
     if (sendBtn && !sendBtn.disabled) {
       soundController.playMessageSend();
-      return;
-    }
-
-    const menuTrigger = target.closest(
-      '[data-testid="model-selector-trigger"], [data-testid="model-picker-trigger"], [aria-haspopup="menu"], [aria-haspopup="listbox"]'
-    );
-    if (menuTrigger) {
-      const isExpanded =
-        menuTrigger.getAttribute('aria-expanded') === 'true' ||
-        menuTrigger.getAttribute('data-state') === 'open' ||
-        menuTrigger.hasAttribute('data-popup-open');
-      if (isExpanded) {
-        soundController.playClose();
-      } else {
-        soundController.playOpen();
-      }
-      return;
-    }
-
-    const interactive = target.closest(
-      'button, [role="button"], [role="menuitem"], [role="option"], [role="tab"], [data-testid="conversation-row-sidebar"], a[href]'
-    );
-    if (interactive && !interactive.disabled && interactive.getAttribute('aria-disabled') !== 'true') {
-      soundController.playTap();
     }
   }
 

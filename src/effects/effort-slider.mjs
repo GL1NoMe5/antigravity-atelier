@@ -27,7 +27,7 @@ const LEVEL_CATALOG = Object.freeze({
 });
 
 const DEFAULT_LEVEL_IDS = Object.freeze(['low', 'medium', 'high', 'xhigh']);
-const VALID_SCENES = new Set(['milkyway', 'underwater', 'beach', 'dragon', 'off']);
+const VALID_SCENES = new Set(['milkyway', 'underwater', 'beach', 'dragon', 'kyoto', 'off']);
 const LIGHT_SCENES = new Set(['beach', 'dragon']);
 const MAX_DPR = 2;
 const THUMB_HALF_W = 6; // 12px precision crystal thumb -> 0% to 100% full trough travel
@@ -625,8 +625,6 @@ export function createEffortSlider({
       triggerPhaseTransition(prevShown, near);
       playEffortStepAudio(near, prevShown);
       syncCosmosStream();
-    } else if (sound && typeof sound.playEffortScrub === 'function') {
-      sound.playEffortScrub(clamp(clampedP / maxIdx(), 0, 1));
     }
     slider.focus({ preventScroll: true });
     wake();

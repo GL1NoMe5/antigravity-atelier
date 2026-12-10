@@ -44,7 +44,8 @@ const SCENE_PORTAL_TUNING = Object.freeze({
   underwater: Object.freeze({ rate: 0.84, gain: 0.62, lowpassHz: 6200 }),
   beach: Object.freeze({ rate: 1.08, gain: 0.56, lowpassHz: 14000 }),
   milkyway: Object.freeze({ rate: 1.00, gain: 0.64, lowpassHz: 13500 }),
-  dragon: Object.freeze({ rate: 0.94, gain: 0.62, lowpassHz: 11200 })
+  dragon: Object.freeze({ rate: 0.94, gain: 0.62, lowpassHz: 11200 }),
+  kyoto: Object.freeze({ rate: 0.88, gain: 0.60, lowpassHz: 7800 })
 });
 
 const MASTER_HEADROOM = 0.56;
@@ -104,7 +105,7 @@ export const NOOP_SOUND_ENGINE = Object.freeze({
       cosmosStreaming: false,
       enabled: false,
       volume: 0,
-      profile: 'full',
+      profile: 'focused',
       completionChime: false
     };
   },
@@ -129,7 +130,7 @@ export function createSoundEngine(options = {}) {
 
   let enabled = options.enabled !== false;
   let volume = clamp(typeof options.volume === 'number' ? options.volume : 0.65, 0, 1);
-  let profile = options.profile === 'focused' ? 'focused' : 'full';
+  let profile = options.profile === 'full' ? 'full' : 'focused';
   let completionChime = options.completionChime !== false;
   let reducedMotion = Boolean(options.reducedMotion);
   let destroyed = false;
@@ -587,43 +588,43 @@ export function createSoundEngine(options = {}) {
     playTap() {
       if (profile !== 'full') return;
       const nowMs = Date.now();
-      if (nowMs - lastTapAt < 130) return;
+      if (nowMs - lastTapAt < 150) return;
       lastTapAt = nowMs;
       const jitter = 0.965 + Math.random() * 0.07;
-      playClip('astral-tap', { gain: 0.34, rate: jitter });
+      playClip('astral-tap', { gain: 0.28, rate: jitter });
     },
 
     playOpen() {
       if (profile !== 'full') return;
       const nowMs = Date.now();
-      if (nowMs - lastOpenAt < 140) return;
+      if (nowMs - lastOpenAt < 160) return;
       lastOpenAt = nowMs;
-      playClip('astral-open', { gain: 0.56, rate: 1.0 });
+      playClip('astral-open', { gain: 0.44, rate: 1.0 });
     },
 
     playClose() {
       if (profile !== 'full') return;
       const nowMs = Date.now();
-      if (nowMs - lastCloseAt < 140) return;
+      if (nowMs - lastCloseAt < 160) return;
       lastCloseAt = nowMs;
-      playClip('astral-close', { gain: 0.48, rate: 1.0 });
+      playClip('astral-close', { gain: 0.38, rate: 1.0 });
     },
 
     playToggle(isOn) {
       if (profile !== 'full') return;
       const nowMs = Date.now();
-      if (nowMs - lastToggleAt < 90) return;
+      if (nowMs - lastToggleAt < 110) return;
       lastToggleAt = nowMs;
       if (isOn) {
-        playClip('astral-toggle-on', { gain: 0.52, rate: 1.0 });
+        playClip('astral-toggle-on', { gain: 0.42, rate: 1.0 });
       } else {
-        playClip('astral-toggle-off', { gain: 0.46, rate: 1.0 });
+        playClip('astral-toggle-off', { gain: 0.36, rate: 1.0 });
       }
     },
 
     playSceneSwitch(sceneId) {
       if (sceneId === 'off') {
-        playClip('astral-close', { gain: 0.44, rate: 0.92 });
+        playClip('astral-close', { gain: 0.40, rate: 0.92 });
         return;
       }
       const tune = Object.hasOwn(SCENE_PORTAL_TUNING, sceneId)
@@ -643,15 +644,17 @@ export function createSoundEngine(options = {}) {
       playClip('message-send', { gain: 0.78, rate: 1.0 });
     },
 
-    playSliderTick(norm01) {
-      if (profile !== 'full') return;
+    playSliderTick(norm01, opts = null) {
+      const isVolumePreview = Boolean(opts && opts.preview);
+      if (!isVolumePreview && profile !== 'full') return;
       const nowMs = Date.now();
-      if (nowMs - lastTickAt < 52) return;
+      const minGap = isVolumePreview ? 160 : 120;
+      if (nowMs - lastTickAt < minGap) return;
       lastTickAt = nowMs;
       const n = clamp(norm01, 0, 1);
       playClip('astral-tap', {
-        gain: 0.20 + n * 0.14,
-        rate: 0.86 + n * 0.48
+        gain: isVolumePreview ? 0.20 + n * 0.14 : 0.16 + n * 0.12,
+        rate: 0.88 + n * 0.40
       });
     },
 
@@ -668,13 +671,14 @@ export function createSoundEngine(options = {}) {
     },
 
     playEffortScrub(norm01) {
+      if (profile !== 'full') return;
       const nowMs = Date.now();
-      if (nowMs - lastScrubAt < 56) return;
+      if (nowMs - lastScrubAt < 120) return;
       lastScrubAt = nowMs;
       const n = clamp(norm01, 0, 1);
       playClip('astral-tap', {
-        gain: 0.16 + n * 0.24,
-        rate: 0.82 + n * 0.66
+        gain: 0.12 + n * 0.14,
+        rate: 0.84 + n * 0.56
       });
     },
 
@@ -696,18 +700,10 @@ export function createSoundEngine(options = {}) {
       const nowMs = Date.now();
       if (nowMs - lastApprovalAt < 2400) return;
       lastApprovalAt = nowMs;
-      playClip('astral-open', {
-        gain: 0.44,
-        rate: 0.96,
-        lowpassHz: 7400,
-        allowHidden: true,
-        requireCompletionChime: true
-      });
       playClip('effort-2-liquid', {
-        gain: 0.38,
-        rate: 1.12,
-        delay: 0.16,
-        duration: 0.95,
+        gain: 0.44,
+        rate: 1.08,
+        duration: 0.90,
         lowpassHz: 6800,
         allowHidden: true,
         requireCompletionChime: true

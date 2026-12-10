@@ -6,7 +6,7 @@
 
 <img src="docs/readme/banner.jpg" width="100%" alt="Antigravity Atelier · Quiet-Luxury Visual Layer for Google Antigravity" />
 
-<a href="#-features"><img src="https://readme-typing-svg.demolab.com?font=Cormorant+Garamond&weight=600&size=24&duration=3200&pause=1100&color=A494F6&center=true&vCenter=true&width=680&lines=Four+living+3D+ASCII+worlds+inside+your+workspace.;Translucent+liquid+glass%2C+effortless+readability.;Zero+RPC%2C+zero+host+patches%2C+zero+ban+risk.;One+click+to+install.+One+click+back+to+stock." alt="Four living 3D ASCII worlds inside your workspace." /></a>
+<a href="#-features"><img src="https://readme-typing-svg.demolab.com?font=Cormorant+Garamond&weight=600&size=24&duration=3200&pause=1100&color=A494F6&center=true&vCenter=true&width=680&lines=Five+living+3D+ASCII+worlds+inside+your+workspace.;Translucent+liquid+glass%2C+effortless+readability.;Zero+RPC%2C+zero+host+patches%2C+zero+ban+risk.;One+click+to+install.+One+click+back+to+stock." alt="Five living 3D ASCII worlds inside your workspace." /></a>
 
 ![Windows](https://img.shields.io/badge/Windows-10_/_11-4b5378?style=for-the-badge&logo=windows&logoColor=white)
 ![macOS](https://img.shields.io/badge/macOS-12+-4b5378?style=for-the-badge&logo=apple&logoColor=white)
@@ -40,8 +40,8 @@ Built on pure Node.js ESM (`>= 22.0.0`) with **zero external npm dependencies**,
 <tr>
 <td width="50%" valign="top">
 
-<img src="docs/readme/icons/milkyway.svg" width="22" align="top" alt="" /> **Four Living 3D WebGL2 ASCII Worlds + Off**<br/>
-<sub>Milky Way (crescent moon, aurora, campfire tent), calm Underwater reef (manta ray, jellyfish, coral arch), sunlit Beach (lagoon, sailboat, palms), misty Jade Dragon mountain village, and Off studio carbon (zero backdrop-blur GPU passes).</sub>
+<img src="docs/readme/icons/milkyway.svg" width="22" align="top" alt="" /> **Five Living 3D WebGL2 ASCII Worlds + Smooth Crossfade**<br/>
+<sub>Milky Way (crescent moon, aurora, campfire tent), calm Underwater reef (manta ray, jellyfish, coral arch), sunlit Beach (lagoon, sailboat, palms), misty Jade Dragon mountain village, warm low-blue-light Kyoto Rain alley (3D machiya eaves, shoji, swaying noren &amp; lanterns, subtle neon signage, Yasaka pagoda, wet reflections &amp; rain), and Off studio carbon — with silky 320 ms GPU scene dissolves.</sub>
 
 <br/>
 
@@ -124,6 +124,7 @@ http://127.0.0.1:4173/?scene=milkyway&menu=open&effort=xhigh
 http://127.0.0.1:4173/?scene=underwater&effort=medium
 http://127.0.0.1:4173/?scene=beach&effort=high
 http://127.0.0.1:4173/?scene=dragon&effort=high
+http://127.0.0.1:4173/?scene=kyoto&effort=high
 ```
 
 CLI install, diagnostics, background watcher, revert, and automated verification:

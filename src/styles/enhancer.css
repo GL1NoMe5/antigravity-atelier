@@ -228,6 +228,12 @@ html[data-ag-atelier="1"][data-ag-scene="dragon"] {
   background-color: rgba(238, 246, 243, 0.98) !important;
 }
 
+[data-ag-atelier="1"][data-ag-scene="kyoto"] [role="menu"],
+[data-ag-atelier="1"][data-ag-scene="kyoto"] [role="listbox"],
+[data-ag-atelier="1"][data-ag-scene="kyoto"] [role="dialog"]:not(.at-popover):not(.confirm-dialog) {
+  background-color: rgba(22, 16, 14, 0.97) !important;
+}
+
 [data-ag-atelier="1"][data-ag-scene="off"] [role="menu"],
 [data-ag-atelier="1"][data-ag-scene="off"] [role="listbox"],
 [data-ag-atelier="1"][data-ag-scene="off"] [role="dialog"]:not(.at-popover):not(.confirm-dialog) {
@@ -1181,7 +1187,7 @@ html[data-ag-atelier="1"][data-ag-agent-busy="1"][data-ag-effort="xhigh"]:not([d
   flex-shrink: 0;
 }
 
-/* Scene picker with 2x2 HiDPI live mini-thumbnails */
+/* Scene picker with balanced 3+2 HiDPI live mini-thumbnails across 5 worlds */
 [data-ag-atelier="1"] .at-scene-section {
   padding: 2px 4px 9px;
   display: flex;
@@ -1211,11 +1217,12 @@ html[data-ag-atelier="1"][data-ag-agent-busy="1"][data-ag-effort="xhigh"]:not([d
 
 [data-ag-atelier="1"] .at-scene-grid {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 8px;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 7px;
 }
 
 [data-ag-atelier="1"] .at-scene-card {
+  grid-column: span 2;
   position: relative;
   padding: 0;
   border-radius: 8px;
@@ -1227,6 +1234,10 @@ html[data-ag-atelier="1"][data-ag-agent-busy="1"][data-ag-effort="xhigh"]:not([d
   display: flex;
   flex-direction: column;
   text-align: center;
+}
+
+[data-ag-atelier="1"] .at-scene-card:nth-child(n+4) {
+  grid-column: span 3;
 }
 
 [data-ag-atelier="1"] .at-scene-card:hover {
@@ -1251,6 +1262,10 @@ html[data-ag-atelier="1"][data-ag-agent-busy="1"][data-ag-effort="xhigh"]:not([d
   background: #090B14;
 }
 
+[data-ag-atelier="1"] .at-scene-card:nth-child(n+4) .at-scene-thumb-wrap {
+  aspect-ratio: 20 / 10;
+}
+
 /* Specular top glass catch + subtle bottom scrim grounding the caption bar */
 [data-ag-atelier="1"] .at-scene-thumb-wrap::after {
   content: "";
@@ -1271,14 +1286,15 @@ html[data-ag-atelier="1"][data-ag-agent-busy="1"][data-ag-effort="xhigh"]:not([d
   display: block;
   width: 100%;
   height: 100%;
+  object-fit: cover;
 }
 
 [data-ag-atelier="1"] .at-scene-card-label {
-  padding: 4.5px 6px 5.5px;
+  padding: 4px 4px 5px;
   font-family: var(--at-font-sans);
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 500;
-  letter-spacing: -0.005em;
+  letter-spacing: -0.01em;
   color: var(--at-text-2);
   background: var(--at-scene-label-bg);
   border-top: 1px solid var(--at-hairline-subtle);
