@@ -11,6 +11,7 @@ import {
   VALID_ASCII_SCENES,
   VALID_SCENES,
   VALID_EFFORT_LEVELS,
+  VALID_SOUND_PROFILES,
   SCENE_PALETTE_MAP,
   getPaletteForScene,
   sanitizeConfig,
@@ -24,6 +25,7 @@ import {
   removeConfigFile,
 } from '../src/config/store.mjs';
 import {
+  AGENT_LIFECYCLE_SELECTORS,
   HOST_SELECTORS,
   REQUIRED_SELECTOR_KEYS,
   getSelectorTiers,
@@ -32,10 +34,23 @@ import {
   inspectNativeEffortOptions,
   findNativeEffortPanel,
   activateNativeEffortOption,
+  detectAgentDomState,
 } from '../src/compat/selectors.mjs';
-import { parseInstallArgs, getInstallStatus, installAtelier } from '../src/cli/install.mjs';
+import {
+  parseInstallArgs,
+  getInstallStatus,
+  runDoctorDiagnostics,
+  installAtelier,
+} from '../src/cli/install.mjs';
 import { parseRemoveArgs, formatUninstallSummary } from '../src/cli/remove.mjs';
-import { parseStartArgs, startAtelierWatcher, stopAtelierWatcher } from '../src/cli/start.mjs';
+import {
+  MAX_WATCH_LOG_BYTES,
+  WATCH_LOG_KEEP_BYTES,
+  rotateWatchLogIfNeeded,
+  parseStartArgs,
+  startAtelierWatcher,
+  stopAtelierWatcher,
+} from '../src/cli/start.mjs';
 import { parseSetupArgs, startSetupServer } from '../src/cli/setup.mjs';
 import { ICON_NAMES } from '../src/ui/icons.mjs';
 import { SCENE_PALETTES, getSceneColors } from '../src/effects/ascii-canvas.mjs';
@@ -53,6 +68,7 @@ import {
   DESTROY_EXPRESSION,
   compactCss,
   loadBundledSoundBank,
+  createBundleTemplate,
   buildInjectBundle,
 } from '../src/runtime/bundle-builder.mjs';
 import {
@@ -74,6 +90,7 @@ import {
   removeMacLauncherApp,
   parseLnkBuffer,
   isAntigravityShortcutMeta,
+  discoverAntigravityShortcuts,
   addDebugFlagToLnkBuffer,
   stripDebugFlagFromLnkBuffer,
   patchShortcutsWithDebugFlag,
@@ -99,6 +116,8 @@ test('schema v4: DEFAULT_CONFIG is scene-driven (no palette or mode keys) and VA
   assert.deepEqual([...VALID_ASCII_SCENES], ['off', 'underwater', 'beach', 'milkyway', 'dragon']);
   assert.equal(VALID_SCENES, VALID_ASCII_SCENES);
   assert.deepEqual([...VALID_EFFORT_LEVELS], ['low', 'medium', 'high', 'xhigh']);
+  assert.ok(Object.isFrozen(VALID_SOUND_PROFILES));
+  assert.deepEqual([...VALID_SOUND_PROFILES], ['focused', 'full']);
 
   assert.equal(DEFAULT_CONFIG.asciiScene, 'milkyway');
   assert.equal(DEFAULT_CONFIG.asciiOpacity, 0.9);
@@ -109,6 +128,9 @@ test('schema v4: DEFAULT_CONFIG is scene-driven (no palette or mode keys) and VA
   assert.equal(DEFAULT_CONFIG.effortLevel, 'high');
   assert.equal(DEFAULT_CONFIG.soundEffects, true);
   assert.equal(DEFAULT_CONFIG.soundVolume, 0.65);
+  assert.equal(DEFAULT_CONFIG.soundProfile, 'full');
+  assert.equal(DEFAULT_CONFIG.completionChime, true);
+  assert.equal(DEFAULT_CONFIG.thinkingPulse, true);
   assert.equal(DEFAULT_CONFIG.reducedMotion, false);
 
   assert.equal(SCENE_PALETTE_MAP.milkyway, 'milkyway');
@@ -156,6 +178,9 @@ test('schema v4: sanitizeConfig clamps numbers, strips legacy palette/mode clean
     effortLevel: 'ultra',
     soundEffects: 'loud',
     soundVolume: 1.9,
+    soundProfile: 'ambient-invalid',
+    completionChime: 'yes',
+    thinkingPulse: 0,
     reducedMotion: 1,
     unknownKey: 'injected',
     __proto__: { polluted: true },
@@ -171,10 +196,16 @@ test('schema v4: sanitizeConfig clamps numbers, strips legacy palette/mode clean
     effortLevel: 'high',
     soundEffects: true,
     soundVolume: 1,
+    soundProfile: 'full',
+    completionChime: true,
+    thinkingPulse: true,
     reducedMotion: false,
   });
   assert.equal(sanitizeConfig({ soundVolume: -0.5 }).soundVolume, 0);
   assert.equal(sanitizeConfig({ soundEffects: false }).soundEffects, false);
+  assert.equal(sanitizeConfig({ soundProfile: 'focused' }).soundProfile, 'focused');
+  assert.equal(sanitizeConfig({ completionChime: false }).completionChime, false);
+  assert.equal(sanitizeConfig({ thinkingPulse: false }).thinkingPulse, false);
   assert.equal(Object.hasOwn(sanitized, 'unknownKey'), false);
   assert.equal(Object.hasOwn(sanitized, 'palette'), false);
   assert.equal(Object.hasOwn(sanitized, 'mode'), false);
@@ -213,6 +244,9 @@ test('schema v4: mergeConfig applies valid partial patches and ignores deprecate
     effortLevel: 'low',
     soundEffects: false,
     soundVolume: 0.4,
+    soundProfile: 'focused',
+    completionChime: false,
+    thinkingPulse: false,
     extraBogus: 123,
   });
 
@@ -226,8 +260,20 @@ test('schema v4: mergeConfig applies valid partial patches and ignores deprecate
     effortLevel: 'low',
     soundEffects: false,
     soundVolume: 0.4,
+    soundProfile: 'focused',
+    completionChime: false,
+    thinkingPulse: false,
     reducedMotion: true,
   });
+  // Invalid values on new keys preserve existing base values
+  const invalidNewPatch = mergeConfig(merged, {
+    soundProfile: 'loud',
+    completionChime: 'nope',
+    thinkingPulse: 1,
+  });
+  assert.equal(invalidNewPatch.soundProfile, 'focused');
+  assert.equal(invalidNewPatch.completionChime, false);
+  assert.equal(invalidNewPatch.thinkingPulse, false);
   assert.equal(Object.hasOwn(merged, 'palette'), false);
   assert.equal(Object.hasOwn(merged, 'mode'), false);
 
@@ -1684,4 +1730,889 @@ test('message boxes: table-aware expansion CSS survives compactCss and bundle co
   const bundle = buildInjectBundle({ rootDir: ROOT_DIR, config: { messageBoxes: true } });
   assert.ok(bundle.includes('md-table-bleed'), 'Compiled inject bundle must include table-aware message box CSS');
   assert.ok(bundle.includes('contain:inline-size'), 'Compiled inject bundle must include inline-size containment rule');
+});
+
+/* -------------------------------------------------------------------------- */
+/* 10. Sound profiles, background chimes, debounce & Web Audio node cleanup   */
+/* -------------------------------------------------------------------------- */
+
+test('sound engine v5: focused vs full profile filtering, hidden-tab completion/approval chimes, debounce, and full onended node disconnect', async () => {
+  // NOOP_SOUND_ENGINE exposes new methods and stats fields cleanly
+  const noopStats = NOOP_SOUND_ENGINE.getStats();
+  assert.equal(noopStats.profile, 'full');
+  assert.equal(noopStats.completionChime, false);
+  assert.doesNotThrow(() => {
+    NOOP_SOUND_ENGINE.setProfile('focused');
+    NOOP_SOUND_ENGINE.setCompletionChime(true);
+    NOOP_SOUND_ENGINE.playTaskComplete();
+    NOOP_SOUND_ENGINE.playApprovalNeeded();
+  });
+
+  const bank = loadBundledSoundBank(ROOT_DIR);
+  const decodeTags = new Map();
+  for (const id of SOUND_IDS) {
+    decodeTags.set(bank[id], id);
+  }
+
+  const startedShots = [];
+  const createdNodes = {
+    sources: [],
+    gains: [],
+    filters: [],
+    panners: [],
+  };
+
+  function makeParam(initial = 0) {
+    return {
+      value: initial,
+      lastSet: initial,
+      setValueAtTime(v) { this.value = v; this.lastSet = v; },
+      linearRampToValueAtTime(v) { this.value = v; this.lastSet = v; },
+      exponentialRampToValueAtTime(v) { this.value = v; this.lastSet = v; },
+      setTargetAtTime(v) { this.value = v; this.lastSet = v; },
+      cancelScheduledValues() {},
+    };
+  }
+
+  class MockAudioContext {
+    constructor() {
+      this.state = 'running';
+      this.currentTime = 2.0;
+      this.destination = { kind: 'destination' };
+    }
+    resume() { return Promise.resolve(); }
+    close() { this.state = 'closed'; return Promise.resolve(); }
+    decodeAudioData(ab) {
+      const b64 = Buffer.from(ab).toString('base64');
+      return Promise.resolve({ duration: 3.84, tag: decodeTags.get(b64) || `len-${ab.byteLength}`, byteLength: ab.byteLength });
+    }
+    createGain() {
+      const node = {
+        kind: 'gain',
+        gain: makeParam(1),
+        disconnected: 0,
+        connectedTo: [],
+        connect(target) { this.connectedTo.push(target); },
+        disconnect() { this.disconnected += 1; },
+      };
+      createdNodes.gains.push(node);
+      return node;
+    }
+    createDynamicsCompressor() {
+      return {
+        kind: 'compressor',
+        threshold: makeParam(-10),
+        knee: makeParam(16),
+        ratio: makeParam(4),
+        attack: makeParam(0.004),
+        release: makeParam(0.14),
+        connect() {},
+        disconnect() {},
+      };
+    }
+    createBiquadFilter() {
+      const node = {
+        kind: 'filter',
+        type: 'lowpass',
+        frequency: makeParam(8000),
+        Q: makeParam(0.65),
+        disconnected: 0,
+        connectedTo: [],
+        connect(target) { this.connectedTo.push(target); },
+        disconnect() { this.disconnected += 1; },
+      };
+      createdNodes.filters.push(node);
+      return node;
+    }
+    createStereoPanner() {
+      const node = {
+        kind: 'panner',
+        pan: makeParam(0),
+        disconnected: 0,
+        connectedTo: [],
+        connect(target) { this.connectedTo.push(target); },
+        disconnect() { this.disconnected += 1; },
+      };
+      createdNodes.panners.push(node);
+      return node;
+    }
+    createOscillator() {
+      return {
+        kind: 'osc',
+        type: 'sine',
+        frequency: makeParam(0.24),
+        connect() {},
+        disconnect() {},
+        start() {},
+        stop() {},
+      };
+    }
+    createBufferSource() {
+      const node = {
+        kind: 'source',
+        buffer: null,
+        playbackRate: makeParam(1),
+        disconnected: 0,
+        connectedTo: [],
+        onended: null,
+        connect(target) { this.connectedTo.push(target); },
+        disconnect() { this.disconnected += 1; },
+        start(when, offset, duration) {
+          startedShots.push({
+            src: node,
+            tag: this.buffer && this.buffer.tag,
+            when,
+            offset,
+            duration,
+          });
+        },
+        stop() {},
+      };
+      createdNodes.sources.push(node);
+      return node;
+    }
+  }
+
+  const prevWindow = globalThis.window;
+  const prevDocument = globalThis.document;
+  try {
+    globalThis.window = {
+      AudioContext: MockAudioContext,
+      setTimeout: globalThis.setTimeout.bind(globalThis),
+      clearTimeout: globalThis.clearTimeout.bind(globalThis),
+    };
+    globalThis.document = { hidden: false };
+
+    const engine = createSoundEngine({
+      bankBase64: bank,
+      enabled: true,
+      volume: 0.75,
+      profile: 'focused',
+      completionChime: true,
+    });
+    engine.unlock();
+    await new Promise((r) => setTimeout(r, 25));
+
+    assert.equal(engine.getStats().profile, 'focused');
+    assert.equal(engine.getStats().completionChime, true);
+
+    // In 'focused' profile, high-frequency UI chatter is suppressed
+    engine.playTap();
+    engine.playOpen();
+    engine.playClose();
+    engine.playToggle(true);
+    engine.playSliderTick(0.4);
+    assert.equal(startedShots.length, 0, 'Focused profile must suppress UI chatter cues');
+
+    // Effort cues, message send (2 layered clips), and scene switch stay active in 'focused' profile
+    engine.playEffortStep('high', 'medium');
+    engine.playEffortScrub(0.9);
+    engine.playMessageSend();
+    engine.playSceneSwitch('dragon');
+    assert.equal(startedShots.length, 5, 'Focused profile must keep effort/send/scene cues active');
+
+    // Switching to 'full' re-enables UI chatter cues
+    engine.setProfile('full');
+    assert.equal(engine.getStats().profile, 'full');
+    engine.playTap();
+    engine.playOpen();
+    engine.playClose();
+    engine.playToggle(false);
+    engine.playSliderTick(0.6);
+    assert.equal(startedShots.length, 10, 'Full profile must play all UI chatter cues');
+
+    // Node disconnect check on onended: playSceneSwitch('dragon') creates src + biquad filter + gain
+    const sceneShot = startedShots[4];
+    assert.ok(sceneShot && sceneShot.tag === 'astral-portal' && typeof sceneShot.src.onended === 'function');
+    const filterBefore = createdNodes.filters.reduce((acc, n) => acc + n.disconnected, 0);
+    const gainBefore = createdNodes.gains.reduce((acc, n) => acc + n.disconnected, 0);
+    sceneShot.src.onended();
+    assert.equal(sceneShot.src.disconnected, 1, 'Source node must disconnect on onended');
+    assert.ok(
+      createdNodes.filters.reduce((acc, n) => acc + n.disconnected, 0) > filterBefore,
+      'Filter node must disconnect on onended'
+    );
+    assert.ok(
+      createdNodes.gains.reduce((acc, n) => acc + n.disconnected, 0) > gainBefore,
+      'Gain node must disconnect on onended'
+    );
+
+    // Background tab (document.hidden === true): normal cues stay silent, completion/approval chimes STILL play!
+    globalThis.document.hidden = true;
+    const countBeforeHidden = startedShots.length;
+    engine.playTap();
+    engine.playEffortStep('xhigh', 'high');
+    assert.equal(startedShots.length, countBeforeHidden, 'Normal cues must stay muted while document.hidden === true');
+
+    engine.playTaskComplete();
+    assert.equal(startedShots.length, countBeforeHidden + 2, 'playTaskComplete must play 2-clip cadence even when document.hidden === true');
+    assert.deepEqual(
+      startedShots.slice(countBeforeHidden).map((s) => s.tag),
+      ['effort-1-frost', 'effort-4-cosmos-hit']
+    );
+    // Debounce (<1200ms) prevents double-fire
+    engine.playTaskComplete();
+    assert.equal(startedShots.length, countBeforeHidden + 2, 'playTaskComplete must debounce rapid duplicate calls');
+
+    const countBeforeApproval = startedShots.length;
+    engine.playApprovalNeeded();
+    assert.equal(startedShots.length, countBeforeApproval + 2, 'playApprovalNeeded must play 2-clip cadence even when document.hidden === true');
+    assert.deepEqual(
+      startedShots.slice(countBeforeApproval).map((s) => s.tag),
+      ['astral-open', 'effort-2-liquid']
+    );
+    // Debounce (<1500ms) prevents double-fire
+    engine.playApprovalNeeded();
+    assert.equal(startedShots.length, countBeforeApproval + 2, 'playApprovalNeeded must debounce rapid duplicate calls');
+
+    // Disabling completionChime suppresses chimes cleanly (even after waiting past debounce via fresh engine)
+    const quietChimeEngine = createSoundEngine({
+      bankBase64: bank,
+      enabled: true,
+      volume: 0.8,
+      profile: 'full',
+      completionChime: false,
+    });
+    quietChimeEngine.unlock();
+    await new Promise((r) => setTimeout(r, 20));
+    const countBeforeQuiet = startedShots.length;
+    quietChimeEngine.playTaskComplete();
+    quietChimeEngine.playApprovalNeeded();
+    assert.equal(startedShots.length, countBeforeQuiet, 'completionChime: false must suppress both background chimes');
+    assert.equal(quietChimeEngine.getStats().completionChime, false);
+
+    quietChimeEngine.destroy();
+    engine.destroy();
+  } finally {
+    if (prevWindow === undefined) delete globalThis.window;
+    else globalThis.window = prevWindow;
+    if (prevDocument === undefined) delete globalThis.document;
+    else globalThis.document = prevDocument;
+  }
+});
+
+/* -------------------------------------------------------------------------- */
+/* 11. Precompiled bundle template parity, $ safety & full Zen/Busy teardown  */
+/* -------------------------------------------------------------------------- */
+
+test('bundle-builder v5: createBundleTemplate matches buildInjectBundle byte-for-byte, is $-safe, and DESTROY_EXPRESSION cleans Zen/busy/effort state', () => {
+  const template = createBundleTemplate({ rootDir: ROOT_DIR });
+  assert.ok(Object.isFrozen(template));
+  assert.equal(template.rootDir, ROOT_DIR);
+  assert.equal(template.version, ATELIER_VERSION);
+  assert.equal(typeof template.render, 'function');
+
+  const configs = [
+    { asciiScene: 'milkyway', soundProfile: 'full', completionChime: true, thinkingPulse: true },
+    { asciiScene: 'dragon', asciiOpacity: 0.72, soundProfile: 'focused', completionChime: false, thinkingPulse: false },
+    { asciiScene: 'off', effortLevel: 'xhigh', reducedMotion: true },
+  ];
+
+  for (const cfg of configs) {
+    const fromTemplate = template.render(cfg);
+    const fromBuilder = buildInjectBundle({ rootDir: ROOT_DIR, config: cfg });
+    assert.equal(fromTemplate, fromBuilder, `Template render must match buildInjectBundle for scene=${cfg.asciiScene}`);
+    assert.doesNotThrow(() => new vm.Script(fromTemplate, { filename: `template-${cfg.asciiScene}.js` }));
+  }
+
+  // Special '$' replacement tokens inside config/unknown fields never corrupt template output
+  const dollarSafe = template.render({
+    asciiScene: 'beach',
+    soundProfile: 'focused',
+    unknownDollarTrap: "$& $$ $' $` $1",
+  });
+  assert.doesNotThrow(() => new vm.Script(dollarSafe, { filename: 'template-dollar-safe.js' }));
+  assert.ok(dollarSafe.includes('"soundProfile":"focused"'));
+  assert.equal(dollarSafe.includes('__AG_ATELIER_INITIAL_CONFIG_JSON_SLOT__'), false);
+
+  // Runtime bundle exposes new features and controls
+  assert.ok(dollarSafe.includes('Still mode'));
+  assert.ok(dollarSafe.includes('Completion chime'));
+  assert.ok(dollarSafe.includes('Thinking pulse'));
+  assert.ok(dollarSafe.includes('Alt+Shift+A'));
+  assert.ok(dollarSafe.includes('Alt+Shift+Z'));
+  assert.ok(dollarSafe.includes('detectAgentDomState'));
+  assert.ok(dollarSafe.includes('diagnose'));
+  assert.ok(dollarSafe.includes('toggleZen'));
+
+  // DESTROY_EXPRESSION must clean data-ag-zen, data-ag-agent-busy, data-ag-effort, .at-zen-toast & zen-hidden nodes
+  const removedAttrs = [];
+  let toastRemoved = false;
+  const mockZenHidden = {
+    hidden: true,
+    attrs: new Map([['data-ag-zen-hidden', '1']]),
+    style: {
+      display: 'none',
+      removeProperty(prop) {
+        if (prop === 'display') this.display = '';
+      },
+    },
+    getAttribute(k) { return this.attrs.get(k) ?? null; },
+    removeAttribute(k) { this.attrs.delete(k); },
+  };
+  const sandbox = {
+    window: { __agAtelier: { destroy() {} } },
+    document: {
+      getElementById: () => null,
+      querySelectorAll(sel) {
+        if (sel.includes('.at-zen-toast')) {
+          return [{ remove() { toastRemoved = true; } }];
+        }
+        if (sel.includes('data-ag-zen-hidden')) {
+          return [mockZenHidden];
+        }
+        return [];
+      },
+      documentElement: {
+        removeAttribute(attr) { removedAttrs.push(attr); },
+      },
+    },
+  };
+  const res = vm.runInNewContext(DESTROY_EXPRESSION, sandbox);
+  assert.equal(res?.reverted, true);
+  assert.equal(toastRemoved, true);
+  assert.equal(mockZenHidden.hidden, false);
+  assert.equal(mockZenHidden.style.display, '');
+  assert.equal(mockZenHidden.attrs.has('data-ag-zen-hidden'), false);
+  assert.ok(removedAttrs.includes('data-ag-zen'));
+  assert.ok(removedAttrs.includes('data-ag-agent-busy'));
+  assert.ok(removedAttrs.includes('data-ag-effort'));
+});
+
+/* -------------------------------------------------------------------------- */
+/* 12. Pure-DOM Agent Lifecycle Detection (detectAgentDomState)               */
+/* -------------------------------------------------------------------------- */
+
+test('selectors v5: detectAgentDomState detects visible busy/approval cues and ignores hidden, zero-rect, disabled, and Atelier-owned elements', () => {
+  assert.equal(REQUIRED_SELECTOR_KEYS.length, 16, 'REQUIRED_SELECTOR_KEYS contract must remain 16 keys');
+  assert.ok(Object.isFrozen(AGENT_LIFECYCLE_SELECTORS));
+  for (const key of ['stopGeneratingButton', 'workingIndicator', 'approvalAction']) {
+    assert.ok(Array.isArray(AGENT_LIFECYCLE_SELECTORS[key]) && AGENT_LIFECYCLE_SELECTORS[key].length >= 2);
+    assert.equal(HOST_SELECTORS[key], AGENT_LIFECYCLE_SELECTORS[key]);
+  }
+
+  function makeEl({
+    selectorMatches = [],
+    visible = true,
+    hidden = false,
+    disabled = false,
+    ariaHidden = null,
+    atelierOwned = false,
+    rect = { width: 28, height: 28 },
+    offsetParent = {},
+    style = {},
+  } = {}) {
+    const attrs = new Map();
+    if (ariaHidden !== null) attrs.set('aria-hidden', ariaHidden);
+    if (atelierOwned) attrs.set('data-ag-atelier-owned', '1');
+    return {
+      isConnected: true,
+      hidden,
+      disabled,
+      offsetParent: visible ? offsetParent : null,
+      style,
+      getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
+      closest(sel) {
+        if (atelierOwned && sel.includes('data-ag-atelier-owned')) return this;
+        if ((hidden || ariaHidden === 'true') && sel.includes('hidden')) return this;
+        return null;
+      },
+      getBoundingClientRect() { return visible ? rect : { width: 0, height: 0 }; },
+      matches(sel) { return selectorMatches.includes(sel); },
+    };
+  }
+
+  function makeScopeDoc(nodesBySelector) {
+    const convView = {
+      contains: () => false,
+      matches: () => false,
+      querySelectorAll(sel) {
+        return nodesBySelector[sel] || [];
+      },
+    };
+    return {
+      querySelector(sel) {
+        if (sel === HOST_SELECTORS.conversationView[0]) return convView;
+        return null;
+      },
+      querySelectorAll() {
+        return [];
+      },
+    };
+  }
+
+  // Null / empty doc degrades cleanly
+  assert.deepEqual(detectAgentDomState(null), { busy: false, awaitingApproval: false });
+  assert.deepEqual(detectAgentDomState(makeScopeDoc({})), { busy: false, awaitingApproval: false });
+
+  // Hidden, disabled, zero-rect, display:none, and Atelier-owned nodes MUST NOT trigger busy/approval
+  const ignoredNodes = [
+    makeEl({ hidden: true }),
+    makeEl({ disabled: true }),
+    makeEl({ ariaHidden: 'true' }),
+    makeEl({ style: { display: 'none' } }),
+    makeEl({ rect: { width: 0, height: 0 } }),
+    makeEl({ offsetParent: null }),
+    makeEl({ atelierOwned: true }),
+  ];
+  assert.deepEqual(
+    detectAgentDomState(
+      makeScopeDoc({
+        '[data-testid="stop-button"]': ignoredNodes,
+        '[data-testid="confirm-command-button"]': ignoredNodes,
+      })
+    ),
+    { busy: false, awaitingApproval: false }
+  );
+
+  // Visible stop button -> busy: true
+  assert.deepEqual(
+    detectAgentDomState(makeScopeDoc({ '[data-testid="stop-button"]': [makeEl()] })),
+    { busy: true, awaitingApproval: false }
+  );
+
+  // Visible working indicator -> busy: true
+  assert.deepEqual(
+    detectAgentDomState(makeScopeDoc({ '[aria-busy="true"]': [makeEl()] })),
+    { busy: true, awaitingApproval: false }
+  );
+
+  // Visible approval button -> awaitingApproval: true
+  assert.deepEqual(
+    detectAgentDomState(makeScopeDoc({ '[data-testid="confirm-command-button"]': [makeEl()] })),
+    { busy: false, awaitingApproval: true }
+  );
+
+  // Both visible -> busy: true, awaitingApproval: true
+  assert.deepEqual(
+    detectAgentDomState(
+      makeScopeDoc({
+        '[data-testid="composer-stop-button"]': [makeEl()],
+        '[data-testid="allow-button"]': [makeEl()],
+      })
+    ),
+    { busy: true, awaitingApproval: true }
+  );
+
+  // Regression (Antigravity v2.39 idle false positives):
+  // 1. Selector tiers must exclude bare permission substring and subagent-stop buttons
+  assert.equal(
+    AGENT_LIFECYCLE_SELECTORS.approvalAction.includes('[data-testid*="permission" i]'),
+    false,
+    'approvalAction must not include broad [data-testid*="permission" i] selector'
+  );
+  assert.ok(
+    AGENT_LIFECYCLE_SELECTORS.stopGeneratingButton.some(
+      (s) => s.includes('not([data-testid="subagent-stop"])') && s.includes('Subagent')
+    ),
+    'stopGeneratingButton aria-label/title tiers must exclude subagent-stop'
+  );
+
+  function makeAttrEl({ attrs = {}, closestMatches = [] } = {}) {
+    const map = new Map(Object.entries(attrs));
+    return {
+      isConnected: true,
+      hidden: false,
+      disabled: false,
+      offsetParent: {},
+      style: {},
+      getAttribute(k) { return map.has(k) ? map.get(k) : null; },
+      closest(sel) {
+        return closestMatches.some((token) => sel.includes(token)) ? this : null;
+      },
+      getBoundingClientRect() { return { width: 32, height: 28 }; },
+      matches() { return false; },
+    };
+  }
+
+  // 2. Permanent composer footer permissions-selector-trigger must NEVER trigger awaitingApproval
+  const permissionsTrigger = makeAttrEl({
+    attrs: {
+      'data-testid': 'permissions-selector-trigger',
+      'aria-haspopup': 'menu',
+      'aria-label': 'Agent permissions preset selector, current: Turbo',
+    },
+    closestMatches: ['.agy-composer-footer'],
+  });
+  const approvalPresetInFooter = makeAttrEl({
+    attrs: {
+      'data-testid': 'approval-mode-button',
+      'aria-label': 'Approval preset',
+    },
+    closestMatches: ['composer-footer'],
+  });
+  assert.deepEqual(
+    detectAgentDomState(
+      makeScopeDoc({
+        '[data-testid="allow-button"]': [permissionsTrigger, approvalPresetInFooter],
+      })
+    ),
+    { busy: false, awaitingApproval: false },
+    'Composer permissions-selector-trigger and footer/preset buttons must not trigger awaitingApproval'
+  );
+
+  // 3. Subagent stop buttons inside subagent-node (or labeled Stop Subagent) must NEVER trigger busy
+  const subagentStopByTestId = makeAttrEl({
+    attrs: {
+      'data-testid': 'subagent-stop',
+      'aria-label': 'Stop Subagent',
+    },
+    closestMatches: ['subagent-node'],
+  });
+  const subagentStopByAncestor = makeAttrEl({
+    attrs: {
+      'aria-label': 'Stop',
+    },
+    closestMatches: ['subagent-node'],
+  });
+  assert.deepEqual(
+    detectAgentDomState(
+      makeScopeDoc({
+        '[data-testid="stop-button"]': [subagentStopByTestId, subagentStopByAncestor],
+      })
+    ),
+    { busy: false, awaitingApproval: false },
+    'subagent-stop and buttons inside subagent-node must not trigger busy'
+  );
+
+  // 4. Hover-only ancestor with computed opacity: 0 must not trigger busy or awaitingApproval
+  const prevElement = globalThis.Element;
+  const prevGetComputedStyle = globalThis.getComputedStyle;
+  try {
+    class MockElement {}
+    const hiddenParent = new MockElement();
+    hiddenParent.parentElement = null;
+    const hoverChild = new MockElement();
+    hoverChild.isConnected = true;
+    hoverChild.hidden = false;
+    hoverChild.disabled = false;
+    hoverChild.offsetParent = {};
+    hoverChild.style = {};
+    hoverChild.parentElement = hiddenParent;
+    hoverChild.getAttribute = () => null;
+    hoverChild.closest = () => null;
+    hoverChild.getBoundingClientRect = () => ({ width: 24, height: 24 });
+    hoverChild.matches = () => false;
+
+    globalThis.Element = MockElement;
+    globalThis.getComputedStyle = (node) =>
+      node === hiddenParent
+        ? { display: 'flex', visibility: 'visible', opacity: '0', position: 'relative' }
+        : { display: 'inline-flex', visibility: 'visible', opacity: '1', position: 'relative' };
+
+    assert.deepEqual(
+      detectAgentDomState(
+        makeScopeDoc({
+          '[data-testid="stop-button"]': [hoverChild],
+          '[data-testid="confirm-command-button"]': [hoverChild],
+        })
+      ),
+      { busy: false, awaitingApproval: false },
+      'Elements inside opacity:0 hover-only ancestors must be treated as invisible'
+    );
+  } finally {
+    if (prevElement === undefined) delete globalThis.Element;
+    else globalThis.Element = prevElement;
+    if (prevGetComputedStyle === undefined) delete globalThis.getComputedStyle;
+    else globalThis.getComputedStyle = prevGetComputedStyle;
+  }
+});
+
+/* -------------------------------------------------------------------------- */
+/* 13. Watcher restart, log rotation, OneDrive/nested shortcuts & --doctor    */
+/* -------------------------------------------------------------------------- */
+
+test('daemon & infra v5: bounded watch log rotation (>256 KB), OneDrive + nested Start Menu shortcuts, watcher restartIfRunning, --doctor & Setup /api/doctor', async () => {
+  assert.equal(MAX_WATCH_LOG_BYTES, 262144);
+  assert.equal(WATCH_LOG_KEEP_BYTES, 65536);
+  assert.equal(parseInstallArgs(['--doctor', '--json']).mode, 'doctor');
+  assert.equal(parseInstallArgs(['--doctor', '--json']).json, true);
+
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'ag-atelier-v5-infra-'));
+  const lockFilePath = path.join(tmpDir, '.gemini', 'config', 'watch.lock.json');
+  const watchLogPath = path.join(tmpDir, '.gemini', 'config', 'watch.log');
+  const configPath = path.join(tmpDir, '.gemini', 'config', 'antigravity-atelier.json');
+  const pluginDir = path.join(tmpDir, '.gemini', 'config', 'plugins', 'antigravity-atelier');
+
+  try {
+    // 1. Bounded watch log rotation: small file unchanged; >256 KB file trims cleanly to <=64 KB on newline boundary
+    await fs.mkdir(path.dirname(watchLogPath), { recursive: true });
+    await fs.writeFile(watchLogPath, '[Atelier] short log line\n', 'utf8');
+    const noRotate = await rotateWatchLogIfNeeded(watchLogPath);
+    assert.equal(noRotate.rotated, false);
+
+    const lines = [];
+    for (let i = 0; i < 4200; i += 1) {
+      lines.push(`[Atelier] line-${String(i).padStart(5, '0')} watcher heartbeat tick ok 1234567890abcdef`);
+    }
+    const bigContent = `${lines.join('\n')}\n`;
+    assert.ok(Buffer.byteLength(bigContent, 'utf8') > MAX_WATCH_LOG_BYTES);
+    await fs.writeFile(watchLogPath, bigContent, 'utf8');
+
+    const rotated = await rotateWatchLogIfNeeded(watchLogPath);
+    assert.equal(rotated.rotated, true);
+    assert.ok(rotated.previousSize > MAX_WATCH_LOG_BYTES);
+    assert.ok(rotated.newSize <= WATCH_LOG_KEEP_BYTES);
+    const trimmed = await fs.readFile(watchLogPath, 'utf8');
+    assert.ok(trimmed.startsWith('[Atelier] line-'), 'Rotated log must align cleanly to a line boundary');
+    assert.ok(trimmed.includes('line-04199'), 'Rotated log must preserve newest trailing lines');
+
+    // 2. Windows OneDrive Desktop + 2-level nested Start Menu shortcut discovery, deduplication & lossless revert
+    const oneDriveDesktop = path.join(tmpDir, 'OneDrive', 'Desktop');
+    const corpDesktop = path.join(tmpDir, 'CorpOneDrive', 'Desktop');
+    const startPrograms = path.join(tmpDir, 'AppData', 'Roaming', 'Microsoft', 'Windows', 'Start Menu', 'Programs');
+    const nestedLevel1 = path.join(startPrograms, 'Google');
+    const nestedLevel2 = path.join(nestedLevel1, 'Workspace');
+    const startupDir = path.join(startPrograms, 'Startup');
+
+    await Promise.all([
+      fs.mkdir(oneDriveDesktop, { recursive: true }),
+      fs.mkdir(corpDesktop, { recursive: true }),
+      fs.mkdir(nestedLevel2, { recursive: true }),
+      fs.mkdir(startupDir, { recursive: true }),
+    ]);
+
+    const origLnk = createMockLnkBuffer({ name: 'Antigravity', arguments: null });
+    const lnkOneDrive = path.join(oneDriveDesktop, 'Antigravity.lnk');
+    const lnkCorp = path.join(corpDesktop, 'Antigravity.lnk');
+    const lnkNested1 = path.join(nestedLevel1, 'Antigravity.lnk');
+    const lnkNested2 = path.join(nestedLevel2, 'Antigravity.lnk');
+    const startupWatcherLnk = path.join(startupDir, STARTUP_SHORTCUT_NAME);
+
+    await Promise.all([
+      fs.writeFile(lnkOneDrive, origLnk),
+      fs.writeFile(lnkCorp, origLnk),
+      fs.writeFile(lnkNested1, origLnk),
+      fs.writeFile(lnkNested2, origLnk),
+      fs.writeFile(
+        startupWatcherLnk,
+        createStartupLnkBuffer({
+          targetPath: 'C:\\Program Files\\nodejs\\node.exe',
+          arguments: '"C:\\test\\start.mjs"',
+        })
+      ),
+    ]);
+
+    const discovered = await discoverAntigravityShortcuts({
+      platform: 'win32',
+      homeDir: tmpDir,
+      env: {
+        OneDrive: path.join(tmpDir, 'OneDrive'), // intentionally duplicates homeDir/OneDrive/Desktop
+        OneDriveCommercial: path.join(tmpDir, 'CorpOneDrive'),
+      },
+    });
+    assert.equal(discovered.length, 4, `Expected 4 unique shortcuts (OneDrive + Corp + L1 + L2), got ${discovered.length}`);
+    const normFound = new Set(discovered.map((p) => path.resolve(p).toLowerCase()));
+    for (const expectedPath of [lnkOneDrive, lnkCorp, lnkNested1, lnkNested2]) {
+      assert.ok(normFound.has(path.resolve(expectedPath).toLowerCase()), `Missing discovered shortcut ${expectedPath}`);
+    }
+    assert.equal(
+      normFound.has(path.resolve(startupWatcherLnk).toLowerCase()),
+      false,
+      'Startup watcher shortcut must never be misclassified as an Antigravity shortcut'
+    );
+
+    const patched = await patchShortcutsWithDebugFlag({ shortcutPaths: discovered });
+    assert.equal(patched.patchedCount, 4);
+    const reverted = await revertShortcutsDebugFlag({ shortcutPaths: discovered });
+    assert.equal(reverted.revertedCount, 4);
+    for (const p of discovered) {
+      assert.equal(Buffer.compare(await fs.readFile(p), origLnk), 0);
+    }
+
+    // 3. Watcher restartIfRunning: dry-run check + real isolated background restart
+    await fs.writeFile(lockFilePath, JSON.stringify({ pid: process.pid }), 'utf8');
+    const dryRestart = await startAtelierWatcher({
+      homeDir: tmpDir,
+      lockFilePath,
+      watchLogPath,
+      configPath,
+      restartIfRunning: true,
+      dryRun: true,
+    });
+    assert.equal(dryRestart.ok, true);
+    assert.equal(dryRestart.dryRun, true);
+    assert.equal(dryRestart.alreadyRunning, true);
+    assert.equal(dryRestart.wouldRestart, true);
+    assert.equal(dryRestart.previousPid, process.pid);
+    await fs.rm(lockFilePath, { force: true });
+
+    const firstStart = await startAtelierWatcher({
+      rootDir: ROOT_DIR,
+      homeDir: tmpDir,
+      lockFilePath,
+      watchLogPath,
+      configPath,
+      mode: 'background',
+    });
+    assert.equal(firstStart.ok, true);
+    assert.equal(firstStart.started, true);
+    assert.ok(Number.isInteger(firstStart.pid) && firstStart.pid > 0);
+
+    // Without restartIfRunning, second call is idempotent
+    const sameStart = await startAtelierWatcher({
+      rootDir: ROOT_DIR,
+      homeDir: tmpDir,
+      lockFilePath,
+      watchLogPath,
+      configPath,
+      mode: 'background',
+    });
+    assert.equal(sameStart.alreadyRunning, true);
+    assert.equal(sameStart.restarted, false);
+    assert.equal(sameStart.pid, firstStart.pid);
+
+    // With restartIfRunning: true, stops old PID and spawns a fresh watcher PID
+    const restarted = await startAtelierWatcher({
+      rootDir: ROOT_DIR,
+      homeDir: tmpDir,
+      lockFilePath,
+      watchLogPath,
+      configPath,
+      mode: 'background',
+      restartIfRunning: true,
+    });
+    assert.equal(restarted.ok, true);
+    assert.equal(restarted.started, true);
+    assert.equal(restarted.restarted, true);
+    assert.equal(restarted.previousPid, firstStart.pid);
+    assert.notEqual(restarted.pid, firstStart.pid);
+
+    const stopRes = await stopAtelierWatcher({ homeDir: tmpDir, lockFilePath });
+    assert.equal(stopRes.ok, true);
+    assert.equal(stopRes.stopped, true);
+
+    // 4. --doctor diagnostics (corrupt config -> ok: false; clean install -> ok: true) + Setup GET /api/doctor
+    await fs.writeFile(configPath, '{ invalid json', 'utf8');
+    const badDoc = await runDoctorDiagnostics({
+      homeDir: tmpDir,
+      configPath,
+      pluginDir,
+      lockFilePath,
+      watchLogPath,
+      shortcutPaths: [],
+      skipCdp: true,
+    });
+    assert.equal(badDoc.ok, false);
+    assert.equal(badDoc.config.valid, false);
+    assert.equal(badDoc.checks.find((c) => c.id === 'config')?.status, 'fail');
+
+    await saveConfig({ asciiScene: 'dragon', soundProfile: 'focused' }, configPath);
+    await installAtelier({
+      homeDir: tmpDir,
+      configPath,
+      pluginDir,
+      patchShortcuts: false,
+      enableStartup: false,
+      injectIfLive: false,
+      startWatcher: false,
+    });
+
+    const goodDoc = await runDoctorDiagnostics({
+      homeDir: tmpDir,
+      configPath,
+      pluginDir,
+      lockFilePath,
+      watchLogPath,
+      shortcutPaths: [],
+      skipCdp: true,
+    });
+    assert.equal(goodDoc.ok, true);
+    assert.equal(goodDoc.plugin.installed, true);
+    assert.equal(goodDoc.plugin.versionMatch, true);
+    assert.equal(goodDoc.config.valid, true);
+    assert.equal(goodDoc.config.config.soundProfile, 'focused');
+    for (const id of ['plugin', 'config', 'watcher', 'integration', 'cdp', 'runtime']) {
+      assert.ok(goodDoc.checks.some((c) => c.id === id), `Doctor report missing check "${id}"`);
+    }
+
+    const { server, url } = await startSetupServer({
+      port: 0,
+      homeDir: tmpDir,
+      configPath,
+      pluginDir,
+      lockFilePath,
+      watchLogPath,
+      shortcutPaths: [],
+      skipCdp: true,
+      openBrowser: false,
+    });
+    try {
+      const html = await (await fetch(url)).text();
+      assert.ok(html.includes('Run diagnostics'), 'Setup UI should include Run diagnostics button');
+      assert.ok(html.includes('Linux launch integration'), 'Setup UI should include Linux platform copy');
+
+      const docRes = await fetch(`${url}api/doctor`);
+      assert.equal(docRes.status, 200);
+      const docJson = await docRes.json();
+      assert.equal(docJson.ok, true);
+      assert.equal(docJson.doctor.ok, true);
+      assert.equal(docJson.doctor.plugin.versionMatch, true);
+      assert.ok(Array.isArray(docJson.doctor.checks) && docJson.doctor.checks.length >= 6);
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  } finally {
+    await stopAtelierWatcher({ homeDir: tmpDir, lockFilePath }).catch(() => {});
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  }
+});
+
+/* -------------------------------------------------------------------------- */
+/* 14. CSS integrity: Off-scene zero blur, Thinking Pulse & Zen toast rules   */
+/* -------------------------------------------------------------------------- */
+
+test('styles v5: Off scene disables all 6 backdrop-filter tokens, and Thinking Pulse + Zen toast CSS survive compactCss', async () => {
+  const tokensCss = await fs.readFile(path.join(ROOT_DIR, 'src/styles/tokens.css'), 'utf8');
+  const enhancerCss = await fs.readFile(path.join(ROOT_DIR, 'src/styles/enhancer.css'), 'utf8');
+  const motionCss = await fs.readFile(path.join(ROOT_DIR, 'src/styles/motion.css'), 'utf8');
+
+  // Extract [data-ag-atelier="1"][data-ag-scene="off"] block and assert all 6 backdrop-filter tokens are `none`
+  const offMatch = tokensCss.match(/\[data-ag-atelier="1"\]\[data-ag-scene="off"\]\s*\{([\s\S]*?)\n\}/);
+  assert.ok(offMatch, 'Expected [data-ag-atelier="1"][data-ag-scene="off"] block in tokens.css');
+  const offBlock = offMatch[1];
+  for (const token of [
+    '--at-glass-filter',
+    '--at-glass-filter-chrome',
+    '--at-glass-filter-popover',
+    '--at-glass-filter-code',
+    '--at-msg-box-filter',
+    '--at-msg-box-toolbar-filter',
+  ]) {
+    const re = new RegExp(`${token}\\s*:\\s*none\\s*;`);
+    assert.ok(re.test(offBlock), `Expected ${token}: none; inside Off scene token block`);
+  }
+
+  // Thinking Pulse keyframes/rules & Zen toast rules survive compactCss intact
+  const compactEnhancer = compactCss(enhancerCss);
+  const compactMotion = compactCss(motionCss);
+
+  assert.ok(
+    compactMotion.includes('@keyframes at-thinking-breathe{0%,100%{opacity:0.34}50%{opacity:0.96}}'),
+    'Thinking Pulse @keyframes at-thinking-breathe must survive compactCss'
+  );
+  assert.ok(
+    compactMotion.includes('animation:at-thinking-breathe 2.6s ease-in-out infinite'),
+    'Thinking Pulse animation rule must survive compactCss'
+  );
+  assert.ok(
+    compactEnhancer.includes('html[data-ag-atelier="1"][data-ag-agent-busy="1"]:not([data-ag-reduced-motion="1"]):not([data-ag-zen="1"]) .surface-composer::after'),
+    'Thinking Pulse composer ::after selector must survive compactCss'
+  );
+  assert.ok(
+    compactEnhancer.includes('mask-composite:exclude'),
+    'Thinking Pulse specular rim mask-composite:exclude must survive compactCss'
+  );
+  assert.ok(
+    compactEnhancer.includes('html[data-ag-zen="1"] .at-ascii-layer'),
+    'Zen hide overlay selector must survive compactCss'
+  );
+  assert.ok(
+    compactEnhancer.includes('[data-ag-atelier-owned="1"].at-zen-toast,[data-ag-zen-toast="1"]{'),
+    'Zen status toast selector must survive compactCss'
+  );
+  assert.ok(
+    compactMotion.includes('transition-behavior:allow-discrete'),
+    'Separate transition-behavior:allow-discrete declaration must survive compactCss'
+  );
 });

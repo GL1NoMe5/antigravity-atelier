@@ -86,10 +86,17 @@ export const DESTROY_EXPRESSION = `(() => {
       if (styleEl) styleEl.remove();
 
       const owned = document.querySelectorAll(
-        '[data-ag-atelier-owned="1"], .at-ascii-layer, .at-ascii-scrim, .at-effort-backdrop, .at-effort-section, .at-chat-rail, .at-chat-rail-toggle, .at-quick-backdrop, .at-mode-switcher, .at-settings-root'
+        '[data-ag-atelier-owned="1"], .at-ascii-layer, .at-ascii-scrim, .at-effort-backdrop, .at-effort-section, .at-chat-rail, .at-chat-rail-toggle, .at-quick-backdrop, .at-mode-switcher, .at-settings-root, .at-zen-toast, .at-live-settings-slot'
       );
       for (let i = 0; i < owned.length; i += 1) {
         owned[i].remove();
+      }
+
+      const zenHiddenNodes = document.querySelectorAll('[data-ag-zen-hidden="1"]');
+      for (let i = 0; i < zenHiddenNodes.length; i += 1) {
+        zenHiddenNodes[i].hidden = false;
+        zenHiddenNodes[i].style.removeProperty('display');
+        zenHiddenNodes[i].removeAttribute('data-ag-zen-hidden');
       }
 
       const hiddenNative = document.querySelectorAll('[data-ag-atelier-hidden-native="1"]');
@@ -134,11 +141,14 @@ export const DESTROY_EXPRESSION = `(() => {
         root.removeAttribute('data-ag-atelier');
         root.removeAttribute('data-ag-scene');
         root.removeAttribute('data-ag-mode');
+        root.removeAttribute('data-ag-effort');
         root.removeAttribute('data-ag-effort-enabled');
         root.removeAttribute('data-ag-message-boxes');
         root.removeAttribute('data-ag-reduced-motion');
         root.removeAttribute('data-ag-palette');
         root.removeAttribute('data-ag-platform');
+        root.removeAttribute('data-ag-zen');
+        root.removeAttribute('data-ag-agent-busy');
         if (root.style && typeof root.style.removeProperty === 'function') {
           root.style.removeProperty('--at-msg-box-opacity');
         }
@@ -420,14 +430,18 @@ export function compactCss(css) {
   return out.trim();
 }
 
+const CONFIG_PLACEHOLDER = '__AG_ATELIER_INITIAL_CONFIG_JSON_SLOT__';
+
 /**
- * Compiles the full v0.4 CSS + JS runtime bundle for live Antigravity injection.
- * @param {{ rootDir?: string, config?: Partial<typeof DEFAULT_CONFIG> }} [options]
- * @returns {string}
+ * Precompiles all CSS, JS modules, and offline base64 audio assets ONCE into a
+ * reusable bundle template whose render(config) splices sanitized JSON config
+ * in <1 ms without re-reading disk or re-encoding media.
+ *
+ * @param {{ rootDir?: string }} [options]
+ * @returns {{ rootDir: string, version: string, render: (config?: Partial<typeof DEFAULT_CONFIG>) => string }}
  */
-export function buildInjectBundle(options = {}) {
+export function createBundleTemplate(options = {}) {
   const rootDir = options.rootDir ? path.resolve(options.rootDir) : DEFAULT_ROOT_DIR;
-  const initialConfig = sanitizeConfig(options.config || DEFAULT_CONFIG);
 
   const cssChunks = STYLE_REL_PATHS.map((relPath) => {
     const absPath = path.join(rootDir, relPath);
@@ -451,12 +465,11 @@ export function buildInjectBundle(options = {}) {
 
   const serializedCss = JSON.stringify(combinedCss);
   const serializedSounds = JSON.stringify(loadBundledSoundBank(rootDir));
-  const serializedConfig = JSON.stringify(initialConfig);
   const serializedVersion = JSON.stringify(ATELIER_VERSION);
   const serializedStyleId = JSON.stringify(ATELIER_STYLE_ID);
   const serializedBinding = JSON.stringify(ATELIER_BINDING_NAME);
 
-  return `(() => {
+  const templateSource = `(() => {
   'use strict';
   if (typeof window === 'undefined' || typeof document === 'undefined') {
     return null;
@@ -476,10 +489,13 @@ ${compiledModules}
 
   const { sanitizeConfig, mergeConfig } = __mod_schema;
   const {
+    HOST_SELECTORS,
     queryHost,
+    queryHostAll,
     findNativeEffortPanel,
     inspectNativeEffortOptions,
-    activateNativeEffortOption
+    activateNativeEffortOption,
+    detectAgentDomState
   } = __mod_selectors;
   const { createLogoMark } = __mod_icons;
   const { createSoundEngine } = __mod_soundEngine;
@@ -493,13 +509,26 @@ ${compiledModules}
   const BUNDLED_CSS = ${serializedCss};
   const BUNDLED_SOUNDS = ${serializedSounds};
 
-  let currentConfig = sanitizeConfig(${serializedConfig});
+  let currentConfig = sanitizeConfig(${CONFIG_PLACEHOLDER});
   let destroyed = false;
+  let zenHidden = false;
+  let zenToastEl = null;
+  let zenToastTimer = 0;
+  let zenToastRemoveTimer = 0;
+
+  let hasInitializedAgentState = false;
+  let agentBusy = false;
+  let agentBusySince = 0;
+  let agentAwaitingApproval = false;
+  let agentCheckTimer = 0;
+  let resolvedEffortLevel = currentConfig.effortLevel || 'high';
 
   let soundController = createSoundEngine({
     bankBase64: BUNDLED_SOUNDS,
     enabled: currentConfig.soundEffects,
     volume: currentConfig.soundVolume,
+    profile: currentConfig.soundProfile,
+    completionChime: currentConfig.completionChime,
     reducedMotion: currentConfig.reducedMotion
   });
 
@@ -531,8 +560,11 @@ ${compiledModules}
 
   const FAST_RECONCILE_MS = 40;
   const ROUTINE_RECONCILE_MS = 140;
+  const AGENT_STATE_DEBOUNCE_MS = 180;
+  const MIN_BUSY_FOR_CHIME_MS = 1500;
+  const ZEN_TOAST_DURATION_MS = 1800;
   const ATELIER_OWNED_SELECTOR =
-    '[data-ag-atelier-owned="1"], .at-popover, .at-settings-root, .at-effort-section, .at-ascii-layer, .at-ascii-scrim, .at-effort-backdrop';
+    '[data-ag-atelier-owned="1"], .at-popover, .at-settings-root, .at-effort-section, .at-ascii-layer, .at-ascii-scrim, .at-effort-backdrop, .at-zen-toast, .at-live-settings-slot';
   const MODEL_PANEL_HINT_SELECTOR =
     '[data-testid="model-selector-panel"], [data-testid="model-picker-panel"], [role="listbox"][data-model-panel], [data-radix-popper-content-wrapper], [data-testid="model-selector-trigger"], [data-testid="model-picker-trigger"], [data-testid="model-selector-effort-group"], [data-testid="effort-group-row"], [data-effort-group]';
 
@@ -592,12 +624,61 @@ ${compiledModules}
     }
   })();
 
+  function syncSoundController() {
+    if (!soundController) return;
+    const effectiveEnabled = Boolean(currentConfig.soundEffects) && !zenHidden;
+    soundController.setEnabled(effectiveEnabled);
+    soundController.setVolume(currentConfig.soundVolume);
+    soundController.setReducedMotion(currentConfig.reducedMotion);
+    if (typeof soundController.setProfile === 'function') {
+      soundController.setProfile(currentConfig.soundProfile);
+    }
+    if (typeof soundController.setCompletionChime === 'function') {
+      soundController.setCompletionChime(Boolean(currentConfig.completionChime) && !zenHidden);
+    }
+    if (zenHidden) {
+      soundController.setCosmosStream(false);
+    }
+  }
+
+  function syncThinkingPulseAttr() {
+    const root = document.documentElement;
+    if (!root) return;
+    const active = Boolean(agentBusy && currentConfig.thinkingPulse && !zenHidden);
+    if (active) {
+      if (root.getAttribute('data-ag-agent-busy') !== '1') {
+        root.setAttribute('data-ag-agent-busy', '1');
+      }
+    } else if (root.hasAttribute('data-ag-agent-busy')) {
+      root.removeAttribute('data-ag-agent-busy');
+    }
+  }
+
   function applyRootAttributes() {
     const root = document.documentElement;
     if (!root) return;
+
+    if (zenHidden) {
+      if (root.hasAttribute('data-ag-atelier')) {
+        root.removeAttribute('data-ag-atelier');
+      }
+      if (root.hasAttribute('data-ag-agent-busy')) {
+        root.removeAttribute('data-ag-agent-busy');
+      }
+      if (root.getAttribute('data-ag-zen') !== '1') {
+        root.setAttribute('data-ag-zen', '1');
+      }
+      return;
+    }
+
+    if (root.hasAttribute('data-ag-zen')) {
+      root.removeAttribute('data-ag-zen');
+    }
+
     const effortFlag = currentConfig.effortSlider ? '1' : '0';
     const messageBoxesFlag = currentConfig.messageBoxes ? '1' : '0';
     const boxOpacityStr = currentConfig.messageBoxOpacity.toFixed(3);
+    const effortLevelAttr = resolvedEffortLevel || currentConfig.effortLevel || 'high';
     if (root.getAttribute('data-ag-atelier') !== '1') {
       root.setAttribute('data-ag-atelier', '1');
     }
@@ -606,6 +687,9 @@ ${compiledModules}
     }
     if (root.getAttribute('data-ag-scene') !== currentConfig.asciiScene) {
       root.setAttribute('data-ag-scene', currentConfig.asciiScene);
+    }
+    if (root.getAttribute('data-ag-effort') !== effortLevelAttr) {
+      root.setAttribute('data-ag-effort', effortLevelAttr);
     }
     if (root.getAttribute('data-ag-effort-enabled') !== effortFlag) {
       root.setAttribute('data-ag-effort-enabled', effortFlag);
@@ -629,6 +713,7 @@ ${compiledModules}
     } else if (root.hasAttribute('data-ag-reduced-motion')) {
       root.removeAttribute('data-ag-reduced-motion');
     }
+    syncThinkingPulseAttr();
   }
 
   function ensureAsciiBackdrop(pass) {
@@ -639,11 +724,7 @@ ${compiledModules}
     const hostShell = (pass ? pass.host('shell') : queryHost(document, 'shell')) || document.body;
     if (!hostShell) return;
 
-    if (soundController) {
-      soundController.setEnabled(currentConfig.soundEffects);
-      soundController.setVolume(currentConfig.soundVolume);
-      soundController.setReducedMotion(currentConfig.reducedMotion);
-    }
+    syncSoundController();
 
     if (asciiController) {
       try { asciiController.destroy(); } catch {}
@@ -757,6 +838,7 @@ ${compiledModules}
         mountEl: rightMount,
         config: currentConfig,
         sound: soundController,
+        version: VERSION,
         onConfigChange(_nextCfg, patch) {
           updateLocalConfig(patch, true);
         },
@@ -1006,7 +1088,14 @@ ${compiledModules}
 
   function syncTriggerEffortTheme(levelOverride, pass) {
     const triggerEl = pass ? pass.host('modelSelectorTrigger') : queryHost(document, 'modelSelectorTrigger');
-    if (!triggerEl) return;
+    if (!triggerEl) {
+      const fallbackLevel = levelOverride || currentConfig.effortLevel || 'high';
+      resolvedEffortLevel = fallbackLevel;
+      if (!zenHidden && document.documentElement && document.documentElement.getAttribute('data-ag-effort') !== fallbackLevel) {
+        document.documentElement.setAttribute('data-ag-effort', fallbackLevel);
+      }
+      return;
+    }
 
     let badgeEl =
       cachedBadgeEl && cachedBadgeEl.isConnected && triggerEl.contains(cachedBadgeEl)
@@ -1029,6 +1118,12 @@ ${compiledModules}
       inferEffortFromText(badgeText) ||
       inferEffortFromText(triggerEl.getAttribute('aria-label') || '');
     const nextLevel = inferredLevel || levelOverride || currentConfig.effortLevel || 'high';
+    resolvedEffortLevel = nextLevel;
+
+    if (!zenHidden && document.documentElement && document.documentElement.getAttribute('data-ag-effort') !== nextLevel) {
+      document.documentElement.setAttribute('data-ag-effort', nextLevel);
+    }
+
     const triggerReady =
       triggerEl.dataset.effort === nextLevel &&
       triggerEl.getAttribute('data-ag-atelier-effort-badge') === '1';
@@ -1061,15 +1156,276 @@ ${compiledModules}
     }
   }
 
-  function reconcileDom() {
-    if (destroyed) return;
-    const pass = createPassCache();
+  function clearZenToast() {
+    if (zenToastTimer) {
+      window.clearTimeout(zenToastTimer);
+      zenToastTimer = 0;
+    }
+    if (zenToastRemoveTimer) {
+      window.clearTimeout(zenToastRemoveTimer);
+      zenToastRemoveTimer = 0;
+    }
+    if (zenToastEl) {
+      try {
+        if (typeof zenToastEl.hidePopover === 'function' && zenToastEl.matches && zenToastEl.matches(':popover-open')) {
+          zenToastEl.hidePopover();
+        }
+      } catch {}
+      zenToastEl.remove();
+      zenToastEl = null;
+    }
+  }
+
+  function showZenToast(message) {
+    if (destroyed || !document.body) return;
+    clearZenToast();
+
+    const toast = document.createElement('div');
+    toast.className = 'at-zen-toast';
+    toast.setAttribute('data-ag-atelier-owned', '1');
+    toast.setAttribute('data-ag-zen-toast', '1');
+    toast.setAttribute('role', 'status');
+    toast.setAttribute('aria-live', 'polite');
+    toast.textContent = message;
+
+    const useManualPopover =
+      typeof HTMLElement !== 'undefined' &&
+      Object.hasOwn(HTMLElement.prototype, 'popover') &&
+      typeof toast.showPopover === 'function';
+    if (useManualPopover) {
+      toast.setAttribute('popover', 'manual');
+    }
+
+    document.body.appendChild(toast);
+    zenToastEl = toast;
+
+    if (useManualPopover) {
+      try {
+        toast.showPopover();
+      } catch {}
+    }
+
+    if (typeof document.ariaNotify === 'function') {
+      try {
+        document.ariaNotify(message);
+      } catch {}
+    }
+
+    zenToastTimer = window.setTimeout(() => {
+      zenToastTimer = 0;
+      if (!zenToastEl || zenToastEl !== toast) return;
+      if (document.activeElement && toast.contains(document.activeElement)) {
+        return;
+      }
+      toast.classList.add('is-leaving');
+      zenToastRemoveTimer = window.setTimeout(() => {
+        zenToastRemoveTimer = 0;
+        if (zenToastEl === toast) {
+          clearZenToast();
+        }
+      }, 180);
+    }, Math.max(0, ZEN_TOAST_DURATION_MS - 180));
+  }
+
+  function hideNodeForZen(node) {
+    if (!node) return;
+    if (node.getAttribute('data-ag-zen-hidden') !== '1') {
+      node.setAttribute('data-ag-zen-hidden', '1');
+    }
+    node.hidden = true;
+    node.style.display = 'none';
+  }
+
+  function restoreNodeFromZen(node) {
+    if (!node) return;
+    node.removeAttribute('data-ag-zen-hidden');
+    node.hidden = false;
+    node.style.removeProperty('display');
+  }
+
+  function syncZenDomVisibility() {
+    if (zenHidden) {
+      if (settingsPopoverController) {
+        try { settingsPopoverController.close(); } catch {}
+      }
+      if (effortSliderController) {
+        teardownEffortSlider(false);
+      }
+      hideNodeForZen(asciiLayerEl);
+      hideNodeForZen(asciiScrimEl);
+      hideNodeForZen(injectedTopbarEl);
+      hideNodeForZen(cachedSettingsRootEl);
+      const targets = document.querySelectorAll(
+        '.at-ascii-layer, .at-ascii-scrim, .at-live-settings-slot, .at-settings-root, .at-effort-section, .at-effort-backdrop'
+      );
+      for (let i = 0; i < targets.length; i += 1) {
+        hideNodeForZen(targets[i]);
+      }
+      if (asciiController && typeof asciiController.setPaused === 'function') {
+        asciiController.setPaused(true);
+      }
+    } else {
+      restoreNodeFromZen(asciiLayerEl);
+      restoreNodeFromZen(asciiScrimEl);
+      restoreNodeFromZen(injectedTopbarEl);
+      restoreNodeFromZen(cachedSettingsRootEl);
+      const hiddenTargets = document.querySelectorAll('[data-ag-zen-hidden="1"]');
+      for (let i = 0; i < hiddenTargets.length; i += 1) {
+        restoreNodeFromZen(hiddenTargets[i]);
+      }
+      if (asciiController && typeof asciiController.setPaused === 'function') {
+        asciiController.setPaused(false);
+      }
+    }
+  }
+
+  function setZen(nextHidden, options = {}) {
+    if (destroyed) return false;
+    const wantHidden = Boolean(nextHidden);
+    if (wantHidden === zenHidden) {
+      return zenHidden;
+    }
+
+    zenHidden = wantHidden;
     ensureStylesheet();
     applyRootAttributes();
+    syncSoundController();
+    syncZenDomVisibility();
+
+    if (!zenHidden) {
+      reconcileDom();
+    }
+
+    if (!options.silent) {
+      showZenToast(zenHidden ? 'Atelier hidden · Alt+Shift+Z to restore' : 'Atelier restored');
+    }
+    return zenHidden;
+  }
+
+  function toggleZen() {
+    return setZen(!zenHidden);
+  }
+
+  function toggleSettingsPopover() {
+    if (destroyed) return false;
+    if (zenHidden) {
+      setZen(false, { silent: true });
+    }
+    ensureHeaderControls();
+    if (!settingsPopoverController) return false;
+    if (typeof settingsPopoverController.toggle === 'function') {
+      settingsPopoverController.toggle();
+      return true;
+    }
+    const popoverEl =
+      cachedSettingsRootEl && typeof cachedSettingsRootEl.querySelector === 'function'
+        ? cachedSettingsRootEl.querySelector('.at-popover')
+        : document.querySelector('.at-popover');
+    let currentlyOpen = false;
+    if (popoverEl) {
+      currentlyOpen =
+        popoverEl.dataset.open === 'true' ||
+        popoverEl.classList.contains('is-open');
+      if (!currentlyOpen && typeof popoverEl.matches === 'function') {
+        try {
+          currentlyOpen = popoverEl.matches(':popover-open');
+        } catch {}
+      }
+    }
+    if (currentlyOpen) {
+      settingsPopoverController.close();
+    } else {
+      settingsPopoverController.open();
+    }
+    return !currentlyOpen;
+  }
+
+  function evaluateAgentLifecycleState() {
+    if (destroyed || typeof detectAgentDomState !== 'function') return;
+
+    let nextState;
+    try {
+      nextState = detectAgentDomState(document) || { busy: false, awaitingApproval: false };
+    } catch {
+      return;
+    }
+
+    const nextBusy = Boolean(nextState.busy);
+    const nextApproval = Boolean(nextState.awaitingApproval);
+    const now = Date.now();
+
+    if (!hasInitializedAgentState) {
+      hasInitializedAgentState = true;
+      agentBusy = nextBusy;
+      agentBusySince = nextBusy ? now : 0;
+      agentAwaitingApproval = nextApproval;
+      syncThinkingPulseAttr();
+      return;
+    }
+
+    const prevBusy = agentBusy;
+    const prevApproval = agentAwaitingApproval;
+
+    if (!prevBusy && nextBusy) {
+      agentBusySince = now;
+    }
+
+    agentBusy = nextBusy;
+    agentAwaitingApproval = nextApproval;
+    syncThinkingPulseAttr();
+
+    if (!zenHidden && soundController) {
+      if (prevBusy && !nextBusy) {
+        const busyDuration = agentBusySince > 0 ? now - agentBusySince : 0;
+        agentBusySince = 0;
+        if (busyDuration >= MIN_BUSY_FOR_CHIME_MS && typeof soundController.playTaskComplete === 'function') {
+          soundController.playTaskComplete();
+        }
+      }
+      if (!prevApproval && nextApproval && typeof soundController.playApprovalNeeded === 'function') {
+        soundController.playApprovalNeeded();
+      }
+    } else if (!nextBusy) {
+      agentBusySince = 0;
+    }
+  }
+
+  function scheduleAgentStateCheck() {
+    if (destroyed || agentCheckTimer) return;
+    agentCheckTimer = window.setTimeout(() => {
+      agentCheckTimer = 0;
+      evaluateAgentLifecycleState();
+    }, AGENT_STATE_DEBOUNCE_MS);
+  }
+
+  function handleVisibilityChange() {
+    if (destroyed) return;
+    scheduleAgentStateCheck();
+  }
+
+  function reconcileDom() {
+    if (destroyed) return;
+    ensureStylesheet();
+    applyRootAttributes();
+    if (zenHidden) {
+      syncZenDomVisibility();
+      if (!hasInitializedAgentState) {
+        evaluateAgentLifecycleState();
+      } else {
+        scheduleAgentStateCheck();
+      }
+      return;
+    }
+    const pass = createPassCache();
     ensureAsciiBackdrop(pass);
     ensureHeaderControls(pass);
     reconcileModelSelectorPanel();
     syncTriggerEffortTheme(undefined, pass);
+    if (!hasInitializedAgentState) {
+      evaluateAgentLifecycleState();
+    } else {
+      scheduleAgentStateCheck();
+    }
   }
 
   function scheduleReconcile(urgent) {
@@ -1188,23 +1544,15 @@ ${compiledModules}
     currentConfig = mergeConfig(currentConfig, patchOrFull);
 
     applyRootAttributes();
-
-    if (soundController) {
-      soundController.setEnabled(currentConfig.soundEffects);
-      soundController.setVolume(currentConfig.soundVolume);
-      soundController.setReducedMotion(currentConfig.reducedMotion);
-    }
-
-    if (soundController) {
-      soundController.setEnabled(currentConfig.soundEffects);
-      soundController.setVolume(currentConfig.soundVolume);
-      soundController.setReducedMotion(currentConfig.reducedMotion);
-    }
+    syncSoundController();
 
     if (asciiController) {
       asciiController.setScene(currentConfig.asciiScene);
       asciiController.setOpacity(currentConfig.asciiOpacity);
       asciiController.setReducedMotion(currentConfig.reducedMotion);
+      if (typeof asciiController.setPaused === 'function') {
+        asciiController.setPaused(zenHidden);
+      }
     }
 
     if (settingsPopoverController) {
@@ -1212,8 +1560,13 @@ ${compiledModules}
     }
 
     syncTriggerEffortTheme(currentConfig.effortLevel);
+    syncThinkingPulseAttr();
 
-    if (!currentConfig.effortSlider) {
+    if (zenHidden) {
+      if (effortSliderController) {
+        teardownEffortSlider(false);
+      }
+    } else if (!currentConfig.effortSlider) {
       teardownEffortSlider();
     } else if (effortSliderController) {
       reconcileModelSelectorPanel();
@@ -1240,6 +1593,34 @@ ${compiledModules}
     return { ...currentConfig };
   }
 
+  function diagnose() {
+    const selectors = {};
+    const keys = HOST_SELECTORS ? Object.keys(HOST_SELECTORS) : [];
+    for (let i = 0; i < keys.length; i += 1) {
+      const key = keys[i];
+      try {
+        selectors[key] = queryHostAll(document, key).length;
+      } catch {
+        selectors[key] = 0;
+      }
+    }
+    return {
+      version: VERSION,
+      platform: HOST_PLATFORM,
+      scene: currentConfig.asciiScene,
+      zenHidden,
+      agentBusy,
+      awaitingApproval: agentAwaitingApproval,
+      selectors,
+      webgl:
+        asciiController && typeof asciiController.getDebugInfo === 'function'
+          ? asciiController.getDebugInfo()
+          : null,
+      sound: soundController ? soundController.getStats() : null,
+      config: { ...currentConfig }
+    };
+  }
+
   function destroyAtelier() {
     if (destroyed) return;
     destroyed = true;
@@ -1248,7 +1629,17 @@ ${compiledModules}
       window.clearTimeout(reconcileTimer);
       reconcileTimer = 0;
     }
+    if (agentCheckTimer) {
+      window.clearTimeout(agentCheckTimer);
+      agentCheckTimer = 0;
+    }
+    clearZenToast();
     reconcileUrgent = false;
+    zenHidden = false;
+    hasInitializedAgentState = false;
+    agentBusy = false;
+    agentBusySince = 0;
+    agentAwaitingApproval = false;
     cachedStyleEl = null;
     cachedSettingsRootEl = null;
     cachedBadgeEl = null;
@@ -1260,7 +1651,9 @@ ${compiledModules}
     }
 
     document.removeEventListener('DOMContentLoaded', reconcileDom);
+    document.removeEventListener('visibilitychange', handleVisibilityChange);
     document.removeEventListener('pointerdown', handleAudioGestureUnlock, true);
+    document.removeEventListener('keydown', handleAtelierShortcutKeydown, true);
     document.removeEventListener('keydown', handleAudioKeydown, true);
     document.removeEventListener('click', handleGlobalAstralClick, true);
 
@@ -1301,9 +1694,20 @@ ${compiledModules}
       styleEl.remove();
     }
 
-    const leftoverOwned = document.querySelectorAll('[data-ag-atelier-owned="1"]');
+    const leftoverOwned = document.querySelectorAll('[data-ag-atelier-owned="1"], .at-zen-toast');
     for (let i = 0; i < leftoverOwned.length; i += 1) {
       leftoverOwned[i].remove();
+    }
+
+    const zenHiddenNodes = document.querySelectorAll('[data-ag-zen-hidden="1"]');
+    for (let i = 0; i < zenHiddenNodes.length; i += 1) {
+      restoreNodeFromZen(zenHiddenNodes[i]);
+    }
+
+    const effortTagged = document.querySelectorAll('[data-ag-atelier-effort-badge="1"]');
+    for (let i = 0; i < effortTagged.length; i += 1) {
+      effortTagged[i].removeAttribute('data-ag-atelier-effort-badge');
+      effortTagged[i].removeAttribute('data-effort');
     }
 
     const modeHidden = document.querySelectorAll('.at-chat-only-thread');
@@ -1316,11 +1720,14 @@ ${compiledModules}
       root.removeAttribute('data-ag-atelier');
       root.removeAttribute('data-ag-scene');
       root.removeAttribute('data-ag-mode');
+      root.removeAttribute('data-ag-effort');
       root.removeAttribute('data-ag-effort-enabled');
       root.removeAttribute('data-ag-message-boxes');
       root.removeAttribute('data-ag-reduced-motion');
       root.removeAttribute('data-ag-palette');
       root.removeAttribute('data-ag-platform');
+      root.removeAttribute('data-ag-zen');
+      root.removeAttribute('data-ag-agent-busy');
       if (root.style && typeof root.style.removeProperty === 'function') {
         root.style.removeProperty('--at-msg-box-opacity');
       }
@@ -1342,14 +1749,36 @@ ${compiledModules}
     getSoundStats() {
       return soundController ? soundController.getStats() : null;
     },
+    diagnose,
+    setZen,
+    toggleZen,
     destroy: destroyAtelier
   });
 
   window.__agAtelier = publicApi;
 
+  // Global keyboard shortcuts (layout-independent via ev.code):
+  //   Alt+Shift+A -> toggle Settings popover
+  //   Alt+Shift+Z -> toggle Zen / Screenshare Hide
+  function handleAtelierShortcutKeydown(ev) {
+    if (destroyed || ev.repeat || ev.isComposing) return;
+    if (!ev.altKey || !ev.shiftKey || ev.ctrlKey || ev.metaKey) return;
+    if (ev.code === 'KeyA') {
+      ev.preventDefault();
+      ev.stopPropagation();
+      toggleSettingsPopover();
+      return;
+    }
+    if (ev.code === 'KeyZ') {
+      ev.preventDefault();
+      ev.stopPropagation();
+      toggleZen();
+    }
+  }
+
   // Global passive astral & magical UI sound hooks (unlocked on first gesture, torn down cleanly on destroy)
   function handleAudioGestureUnlock() {
-    if (destroyed || !soundController) return;
+    if (destroyed || zenHidden || !soundController) return;
     soundController.unlock();
   }
 
@@ -1364,9 +1793,17 @@ ${compiledModules}
   }
 
   function handleAudioKeydown(ev) {
-    if (destroyed || !soundController) return;
+    if (destroyed || zenHidden || !soundController) return;
     soundController.unlock();
-    if (ev.key === 'Enter' && !ev.shiftKey && !ev.ctrlKey && !ev.altKey && !ev.metaKey && !ev.isComposing) {
+    if (
+      ev.key === 'Enter' &&
+      !ev.shiftKey &&
+      !ev.ctrlKey &&
+      !ev.altKey &&
+      !ev.metaKey &&
+      !ev.isComposing &&
+      ev.keyCode !== 229
+    ) {
       const target = ev.target;
       if (isComposerInputEl(target)) {
         const text = (target.value !== undefined ? target.value : target.textContent || '').trim();
@@ -1378,7 +1815,7 @@ ${compiledModules}
   }
 
   function handleGlobalAstralClick(ev) {
-    if (destroyed || !soundController) return;
+    if (destroyed || zenHidden || !soundController) return;
     const target = ev.target;
     if (!target || target.nodeType !== 1 || typeof target.closest !== 'function') return;
     // Atelier's own popover & effort slider emit bespoke musical cues directly
@@ -1396,7 +1833,15 @@ ${compiledModules}
       '[data-testid="model-selector-trigger"], [data-testid="model-picker-trigger"], [aria-haspopup="menu"], [aria-haspopup="listbox"]'
     );
     if (menuTrigger) {
-      soundController.playOpen();
+      const isExpanded =
+        menuTrigger.getAttribute('aria-expanded') === 'true' ||
+        menuTrigger.getAttribute('data-state') === 'open' ||
+        menuTrigger.hasAttribute('data-popup-open');
+      if (isExpanded) {
+        soundController.playClose();
+      } else {
+        soundController.playOpen();
+      }
       return;
     }
 
@@ -1409,8 +1854,10 @@ ${compiledModules}
   }
 
   document.addEventListener('pointerdown', handleAudioGestureUnlock, true);
+  document.addEventListener('keydown', handleAtelierShortcutKeydown, true);
   document.addEventListener('keydown', handleAudioKeydown, true);
   document.addEventListener('click', handleGlobalAstralClick, true);
+  document.addEventListener('visibilitychange', handleVisibilityChange);
 
   ensureStylesheet();
   applyRootAttributes();
@@ -1439,6 +1886,7 @@ ${compiledModules}
       }
       if (hasRelevant) {
         scheduleReconcile(isUrgent);
+        scheduleAgentStateCheck();
       }
     });
 
@@ -1452,6 +1900,8 @@ ${compiledModules}
           'class',
           'hidden',
           'aria-hidden',
+          'aria-busy',
+          'aria-label',
           'aria-pressed',
           'aria-checked',
           'aria-selected',
@@ -1469,4 +1919,32 @@ ${compiledModules}
     config: { ...currentConfig }
   };
 })();`;
+
+  const placeholderIdx = templateSource.lastIndexOf(CONFIG_PLACEHOLDER);
+  if (placeholderIdx === -1) {
+    throw new Error('Bundle template compiler could not locate initial config placeholder');
+  }
+  const templatePrefix = templateSource.slice(0, placeholderIdx);
+  const templateSuffix = templateSource.slice(placeholderIdx + CONFIG_PLACEHOLDER.length);
+
+  function render(config = DEFAULT_CONFIG) {
+    const initialConfig = sanitizeConfig(config || DEFAULT_CONFIG);
+    const serializedConfig = JSON.stringify(initialConfig);
+    return `${templatePrefix}${serializedConfig}${templateSuffix}`;
+  }
+
+  return Object.freeze({
+    rootDir,
+    version: ATELIER_VERSION,
+    render
+  });
+}
+
+/**
+ * Compiles the full v0.4 CSS + JS runtime bundle for live Antigravity injection.
+ * @param {{ rootDir?: string, config?: Partial<typeof DEFAULT_CONFIG> }} [options]
+ * @returns {string}
+ */
+export function buildInjectBundle(options = {}) {
+  return createBundleTemplate({ rootDir: options.rootDir }).render(options.config);
 }

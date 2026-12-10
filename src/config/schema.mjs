@@ -10,6 +10,7 @@
 export const VALID_ASCII_SCENES = Object.freeze(['off', 'underwater', 'beach', 'milkyway', 'dragon']);
 export const VALID_SCENES = VALID_ASCII_SCENES;
 export const VALID_EFFORT_LEVELS = Object.freeze(['low', 'medium', 'high', 'xhigh']);
+export const VALID_SOUND_PROFILES = Object.freeze(['focused', 'full']);
 
 export const SCENE_PALETTE_MAP = Object.freeze({
   milkyway: 'milkyway',
@@ -29,6 +30,9 @@ export const DEFAULT_CONFIG = Object.freeze({
   effortLevel: 'high',
   soundEffects: true,
   soundVolume: 0.65,
+  soundProfile: 'full',
+  completionChime: true,
+  thinkingPulse: true,
   reducedMotion: false
 });
 
@@ -80,6 +84,9 @@ function sanitizeWithFallback(raw, fallback) {
     effortLevel: pickEnum(source.effortLevel, VALID_EFFORT_LEVELS, fallback.effortLevel),
     soundEffects: pickBoolean(source.soundEffects, fallback.soundEffects),
     soundVolume: pickUnitFloat(source.soundVolume, fallback.soundVolume),
+    soundProfile: pickEnum(source.soundProfile, VALID_SOUND_PROFILES, fallback.soundProfile),
+    completionChime: pickBoolean(source.completionChime, fallback.completionChime),
+    thinkingPulse: pickBoolean(source.thinkingPulse, fallback.thinkingPulse),
     reducedMotion: pickBoolean(source.reducedMotion, fallback.reducedMotion)
   };
 }

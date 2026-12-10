@@ -17,7 +17,7 @@ import fs from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { getInstallStatus, installAtelier } from './install.mjs';
+import { getInstallStatus, installAtelier, runDoctorDiagnostics } from './install.mjs';
 import { startAtelierWatcher, stopAtelierWatcher } from './start.mjs';
 import { uninstallAtelier } from '../runtime/uninstall.mjs';
 
@@ -150,11 +150,17 @@ export async function startSetupServer(options = {}) {
     rootDir,
     platform: options.platform,
     homeDir: options.homeDir,
+    configPath: options.configPath,
+    pluginDir: options.pluginDir,
+    lockFilePath: options.lockFilePath,
+    watchLogPath: options.watchLogPath,
     shortcutPaths: options.shortcutPaths,
     startupDir: options.startupDir,
     startupShortcutPath: options.startupShortcutPath,
     macLauncherAppPath: options.macLauncherAppPath,
     antigravityAppPath: options.antigravityAppPath,
+    portFile: options.portFile,
+    ...(options.cdpPort !== undefined ? { port: options.cdpPort } : {}),
     skipCdp: Boolean(options.skipCdp)
   };
 
@@ -185,6 +191,12 @@ export async function startSetupServer(options = {}) {
         return;
       }
 
+      if (req.method === 'GET' && pathname === '/api/doctor') {
+        const doctor = await runDoctorDiagnostics(envOpts);
+        sendJson(res, 200, { ok: true, doctor });
+        return;
+      }
+
       if (req.method === 'POST' && pathname.startsWith('/api/')) {
         const provided = String(req.headers['x-atelier-setup-token'] || '');
         if (!provided || provided !== setupToken) {
@@ -207,7 +219,8 @@ export async function startSetupServer(options = {}) {
             patchShortcuts: body.patchShortcuts !== false,
             enableStartup: body.enableStartup !== false,
             injectIfLive: !options.skipCdp,
-            startWatcher: body.startWatcher !== false
+            startWatcher: body.startWatcher !== false,
+            restartIfRunning: true
           });
           const status = await getInstallStatus(envOpts);
           sendJson(res, 200, { ok: true, report, status });

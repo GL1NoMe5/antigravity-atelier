@@ -467,6 +467,16 @@
       background: #E2546A;
     }
 
+    .btn-sm {
+      min-height: 32px;
+      padding: 0 12px;
+      font-size: 12px;
+    }
+
+    .btn-dialog {
+      min-height: 34px;
+    }
+
     :where(button, input, summary):focus-visible {
       outline: 2px solid var(--accent);
       outline-offset: 2px;
@@ -490,10 +500,148 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
+      gap: 10px;
     }
 
     .log-details summary::-webkit-details-marker {
       display: none;
+    }
+
+    .summary-title {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      color: var(--text);
+    }
+
+    .summary-title::before {
+      content: "";
+      inline-size: 6px;
+      block-size: 6px;
+      flex-shrink: 0;
+      border-right: 1.6px solid currentColor;
+      border-bottom: 1.6px solid currentColor;
+      transform: rotate(-45deg);
+      opacity: 0.78;
+    }
+
+    .log-details[open] > summary .summary-title::before {
+      transform: rotate(45deg);
+    }
+
+    .summary-meta {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .log-details::details-content {
+      interpolate-size: allow-keywords;
+      overflow: clip;
+      contain: layout;
+    }
+
+    .log-details:not([open])::details-content {
+      block-size: 0;
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+      .summary-title::before {
+        transition: transform 180ms var(--ease);
+      }
+
+      .log-details::details-content {
+        transition: block-size 220ms var(--ease), content-visibility 220ms var(--ease);
+        transition-behavior: allow-discrete;
+      }
+    }
+
+    .doctor-body {
+      border-top: 1px solid rgba(218, 224, 252, 0.07);
+      padding: 4px 0;
+    }
+
+    .doctor-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+    }
+
+    .doctor-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 8px 13px;
+      border-bottom: 1px solid rgba(218, 224, 252, 0.05);
+    }
+
+    .doctor-item:last-child {
+      border-bottom: none;
+    }
+
+    .doctor-badge {
+      flex: 0 0 auto;
+      min-width: 42px;
+      text-align: center;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      padding: 2px 6px;
+      border-radius: 5px;
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--text-2);
+      margin-top: 1px;
+    }
+
+    .doctor-badge[data-status="ok"] {
+      color: var(--ok);
+      background: var(--ok-bg);
+      border-color: rgba(85, 201, 149, 0.30);
+    }
+
+    .doctor-badge[data-status="warn"] {
+      color: var(--warn);
+      background: var(--warn-bg);
+      border-color: rgba(232, 177, 94, 0.30);
+    }
+
+    .doctor-badge[data-status="fail"] {
+      color: var(--danger);
+      background: var(--danger-soft);
+      border-color: rgba(240, 115, 134, 0.36);
+    }
+
+    .doctor-copy {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .doctor-heading {
+      font-size: 12px;
+      font-weight: 560;
+      color: var(--text);
+      line-height: 1.35;
+    }
+
+    .doctor-summary {
+      font-size: 11.5px;
+      color: var(--text-2);
+      line-height: 1.4;
+      word-break: break-word;
+    }
+
+    .doctor-detail {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      color: var(--muted);
+      line-height: 1.4;
+      word-break: break-word;
     }
 
     .log-body {
@@ -507,6 +655,11 @@
       line-height: 1.58;
       color: var(--text-2);
       white-space: pre-wrap;
+    }
+
+    .log-body:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: -2px;
     }
 
     .setup-footer {
@@ -688,15 +841,26 @@
       <div class="actions-primary">
         <button type="button" id="btn-install" class="btn btn-primary">Install &amp; Start Atelier</button>
         <button type="button" id="btn-watcher" class="btn btn-ghost">Start Watcher</button>
+        <button type="button" id="btn-doctor" class="btn btn-ghost">Run diagnostics</button>
         <button type="button" id="btn-refresh" class="btn btn-ghost" aria-label="Refresh status">Refresh</button>
       </div>
 
+      <details class="log-details doctor-details" id="doctor-details" hidden>
+        <summary>
+          <span class="summary-title" id="doctor-summary-label">Diagnostics</span>
+          <span class="summary-meta" id="doctor-summary-meta">Read-only</span>
+        </summary>
+        <div class="doctor-body">
+          <ul class="doctor-list" id="doctor-list"></ul>
+        </div>
+      </details>
+
       <details class="log-details" id="log-details">
         <summary>
-          <span>Activity log</span>
-          <span id="log-count">0 events</span>
+          <span class="summary-title" id="log-summary-label">Activity log</span>
+          <span class="summary-meta" id="log-count">0 events</span>
         </summary>
-        <pre class="log-body" id="log-output">Setup ready. Zero host binaries or application packages are modified.</pre>
+        <pre class="log-body" id="log-output" role="region" aria-labelledby="log-summary-label" tabindex="0">Setup ready. Zero host binaries or application packages are modified.</pre>
       </details>
     </div>
 
@@ -704,7 +868,7 @@
       <button type="button" id="btn-uninstall" class="btn btn-danger-ghost">Uninstall &amp; Restore Stock</button>
       <div class="footer-actions">
         <span class="footer-note">127.0.0.1 local only</span>
-        <button type="button" id="btn-close" class="btn btn-ghost" style="min-height: 32px; padding: 0 12px; font-size: 12px;">Close Setup</button>
+        <button type="button" id="btn-close" class="btn btn-ghost btn-sm">Close Setup</button>
       </div>
     </footer>
   </main>
@@ -716,8 +880,8 @@
         This will stop the background watcher, revert any open Antigravity windows back to stock UI without restarting, remove Atelier's launch integration and sign-in auto-start entry, and delete all Atelier plugin and config files.
       </p>
       <div class="dialog-actions">
-        <button type="button" id="btn-cancel-uninstall" class="btn btn-ghost" style="min-height: 34px;" autofocus>Cancel</button>
-        <button type="button" id="btn-confirm-uninstall" class="btn btn-danger-solid" style="min-height: 34px;">Yes, Uninstall</button>
+        <button type="button" id="btn-cancel-uninstall" class="btn btn-ghost btn-dialog" autofocus>Cancel</button>
+        <button type="button" id="btn-confirm-uninstall" class="btn btn-danger-solid btn-dialog">Yes, Uninstall</button>
       </div>
     </div>
   </dialog>
@@ -753,9 +917,13 @@
         uninstallCopy: document.getElementById('uninstall-copy'),
         btnInstall: document.getElementById('btn-install'),
         btnWatcher: document.getElementById('btn-watcher'),
+        btnDoctor: document.getElementById('btn-doctor'),
         btnRefresh: document.getElementById('btn-refresh'),
         btnUninstall: document.getElementById('btn-uninstall'),
         btnClose: document.getElementById('btn-close'),
+        doctorDetails: document.getElementById('doctor-details'),
+        doctorSummaryMeta: document.getElementById('doctor-summary-meta'),
+        doctorList: document.getElementById('doctor-list'),
         logDetails: document.getElementById('log-details'),
         logCount: document.getElementById('log-count'),
         logOutput: document.getElementById('log-output'),
@@ -794,6 +962,7 @@
         const disabled = busy || serverClosed;
         els.btnInstall.disabled = disabled;
         els.btnWatcher.disabled = disabled;
+        els.btnDoctor.disabled = disabled;
         els.btnRefresh.disabled = disabled;
         els.btnUninstall.disabled = disabled;
         els.btnConfirmUninstall.disabled = disabled;
@@ -818,6 +987,7 @@
       function renderStatus(st) {
         lastStatus = st;
         const isMac = st.platform === 'darwin';
+        const isLinux = st.platform === 'linux';
         if (st.version) {
           els.versionChip.textContent = `v${st.version}`;
         }
@@ -831,6 +1001,14 @@
           els.optStartupHint.textContent = 'Adds a transparent LaunchAgent plist so Atelier survives reboots';
           els.uninstallCopy.textContent =
             'This will stop the background watcher, revert any open Antigravity windows back to stock UI without restarting, remove ~/Applications/Antigravity Atelier.app and the LaunchAgent plist, and delete all Atelier plugin and config files.';
+        } else if (isLinux) {
+          els.shortcutsLabel.textContent = 'Linux launch integration';
+          els.optShortcutsLabel.textContent = 'Desktop shortcut patching';
+          els.optShortcutsHint.textContent = 'Not used on Linux — launch Antigravity with --remote-debugging-port=0';
+          els.optStartupLabel.textContent = 'Sign-in auto-start';
+          els.optStartupHint.textContent = 'Managed manually on Linux — run npm run start:atelier or your session autostart';
+          els.uninstallCopy.textContent =
+            'This will stop the background watcher, revert any open Antigravity windows back to stock UI without restarting, and delete all Atelier plugin and config files.';
         } else {
           els.shortcutsLabel.textContent = 'Antigravity shortcuts';
           els.optShortcutsLabel.textContent = 'Enable debug port on shortcuts';
@@ -846,7 +1024,7 @@
         els.pluginState.textContent = st.pluginInstalled ? 'Installed' : 'Not installed';
         els.pluginState.dataset.tone = st.pluginInstalled ? 'ok' : 'neutral';
 
-        // Launch integration: macOS launcher app or Windows .lnk shortcuts
+        // Launch integration: macOS launcher app, Linux manual flag, or Windows .lnk shortcuts
         const shortcuts = Array.isArray(st.shortcuts) ? st.shortcuts : [];
         const patched = shortcuts.filter((s) => s.hasDebugFlag).length;
         const macApp = st.macLauncherApp || { supported: false, installed: false };
@@ -860,6 +1038,10 @@
             els.shortcutsState.textContent = 'Not created';
             els.shortcutsState.dataset.tone = st.pluginInstalled ? 'warn' : 'neutral';
           }
+        } else if (isLinux) {
+          els.shortcutsDetail.textContent = 'Launch Antigravity with --remote-debugging-port=0';
+          els.shortcutsState.textContent = 'Manual flag';
+          els.shortcutsState.dataset.tone = 'neutral';
         } else if (shortcuts.length === 0) {
           els.shortcutsDetail.textContent = 'No Windows .lnk shortcuts found';
           els.shortcutsState.textContent = 'None found';
@@ -881,12 +1063,14 @@
           ? 'Watching local 127.0.0.1 targets'
           : 'Not running in background';
 
-        // Sign-in auto-start (Windows Startup .lnk or macOS LaunchAgent .plist)
+        // Sign-in auto-start (Windows Startup .lnk, macOS LaunchAgent .plist, or Linux manual)
         const startup = st.startupAutoStart || { supported: false, enabled: false };
         if (!startup.supported) {
-          els.startupState.textContent = 'Unavailable';
+          els.startupState.textContent = isLinux ? 'Manual' : 'Unavailable';
           els.startupState.dataset.tone = 'neutral';
-          els.startupDetail.textContent = 'Not applicable on this platform';
+          els.startupDetail.textContent = isLinux
+            ? 'Run npm run start:atelier or add to your desktop session autostart'
+            : 'Not applicable on this platform';
         } else if (startup.enabled) {
           els.startupState.textContent = 'Enabled';
           els.startupState.dataset.tone = 'ok';
@@ -909,7 +1093,11 @@
           els.cdpState.textContent = 'Waiting';
           els.cdpState.dataset.tone = st.pluginInstalled ? 'warn' : 'neutral';
           els.cdpDetail.textContent = st.pluginInstalled
-            ? (isMac ? 'Open Antigravity Atelier from Spotlight' : 'Relaunch Antigravity from its shortcut')
+            ? (isMac
+              ? 'Open Antigravity Atelier from Spotlight'
+              : isLinux
+                ? 'Launch Antigravity with --remote-debugging-port=0'
+                : 'Relaunch Antigravity from its shortcut')
             : 'Available after install and relaunch';
         }
 
@@ -924,7 +1112,9 @@
           showBanner(
             isMac
               ? 'Almost done: quit Antigravity completely (Cmd+Q) and reopen it via "Antigravity Atelier" in ~/Applications or Spotlight. Atelier will attach automatically.'
-              : 'Almost done: close Antigravity completely (including the system tray if running) and reopen it from its Desktop or Start Menu shortcut. Atelier will attach automatically.',
+              : isLinux
+                ? 'Almost done: close Antigravity and launch it with --remote-debugging-port=0. Atelier will attach automatically.'
+                : 'Almost done: close Antigravity completely (including the system tray if running) and reopen it from its Desktop or Start Menu shortcut. Atelier will attach automatically.',
             'warn'
           );
         } else if (st.pluginInstalled) {
@@ -941,6 +1131,67 @@
           st.pluginInstalled || st.watcherActive || patched > 0 || macApp.installed || startup.enabled || st.configExists
             ? 'visible'
             : 'hidden';
+      }
+
+      function renderDoctorReport(doctor) {
+        const checks = Array.isArray(doctor?.checks) ? doctor.checks : [];
+        els.doctorList.textContent = '';
+
+        const statusLabels = { ok: 'OK', warn: 'WARN', fail: 'FAIL', info: 'INFO' };
+        let passCount = 0;
+        let warnCount = 0;
+        let failCount = 0;
+
+        for (const check of checks) {
+          const st = check.status || 'info';
+          if (st === 'ok') passCount += 1;
+          else if (st === 'warn') warnCount += 1;
+          else if (st === 'fail') failCount += 1;
+
+          const li = document.createElement('li');
+          li.className = 'doctor-item';
+
+          const badge = document.createElement('span');
+          badge.className = 'doctor-badge';
+          badge.dataset.status = st;
+          badge.textContent = statusLabels[st] || 'INFO';
+
+          const copy = document.createElement('div');
+          copy.className = 'doctor-copy';
+
+          const heading = document.createElement('span');
+          heading.className = 'doctor-heading';
+          heading.textContent = check.label || check.id || 'Check';
+
+          const summary = document.createElement('span');
+          summary.className = 'doctor-summary';
+          summary.textContent = check.summary || '';
+
+          copy.appendChild(heading);
+          copy.appendChild(summary);
+
+          if (check.detail) {
+            const detail = document.createElement('span');
+            detail.className = 'doctor-detail';
+            detail.textContent = check.detail;
+            copy.appendChild(detail);
+          }
+
+          li.appendChild(badge);
+          li.appendChild(copy);
+          els.doctorList.appendChild(li);
+        }
+
+        if (failCount > 0) {
+          els.doctorSummaryMeta.textContent = `${failCount} fail, ${warnCount} warn`;
+        } else if (warnCount > 0) {
+          els.doctorSummaryMeta.textContent = `${passCount} ok, ${warnCount} warn`;
+        } else {
+          els.doctorSummaryMeta.textContent = `${passCount} ok`;
+        }
+
+        els.doctorDetails.hidden = false;
+        els.doctorDetails.open = true;
       }
 
       async function refreshStatus(silent = false) {
@@ -975,7 +1226,7 @@
             } else if (rep.macLauncherApp.removed) {
               appendLog('macOS launcher app removed.');
             }
-          } else if (rep.shortcuts && !rep.shortcuts.skipped) {
+          } else if (rep.platform !== 'linux' && rep.shortcuts && !rep.shortcuts.skipped) {
             appendLog(`Shortcuts updated: ${rep.shortcuts.patchedCount} of ${rep.shortcuts.scanned}`);
           }
           if (rep.startupAutoStart && rep.startupAutoStart.supported) {
@@ -987,9 +1238,11 @@
           }
           if (rep.watcherStart && rep.watcherStart.attempted) {
             appendLog(
-              rep.watcherStart.alreadyRunning
-                ? `Watcher already running (PID ${rep.watcherStart.pid})`
-                : `Background watcher started (PID ${rep.watcherStart.pid})`
+              rep.watcherStart.restarted
+                ? `Background watcher restarted (PID ${rep.watcherStart.pid})`
+                : rep.watcherStart.alreadyRunning
+                  ? `Watcher already running (PID ${rep.watcherStart.pid})`
+                  : `Background watcher started (PID ${rep.watcherStart.pid})`
             );
           }
           if (rep.liveInjection && rep.liveInjection.ok) {
@@ -1025,6 +1278,29 @@
         }
       });
 
+      els.btnDoctor.addEventListener('click', async () => {
+        setBusy(true);
+        appendLog('Running read-only diagnostics...');
+        try {
+          const data = await api('GET', '/api/doctor');
+          const doctor = data.doctor;
+          renderDoctorReport(doctor);
+          const tone = !doctor.ok ? 'error' : doctor.healthy ? 'ok' : 'warn';
+          const bannerMsg = !doctor.ok
+            ? 'Diagnostics reported failures. Review the Diagnostics panel below.'
+            : doctor.healthy
+              ? 'Diagnostics complete: all checks passed.'
+              : 'Diagnostics complete with warnings. Review the Diagnostics panel below.';
+          showBanner(bannerMsg, tone);
+          appendLog(`Diagnostics finished (${els.doctorSummaryMeta.textContent}).`);
+        } catch (err) {
+          showBanner(`Diagnostics failed: ${err.message}`, 'error');
+          appendLog(`Diagnostics error: ${err.message}`);
+        } finally {
+          setBusy(false);
+        }
+      });
+
       els.btnRefresh.addEventListener('click', () => {
         refreshStatus(false);
       });
@@ -1049,7 +1325,7 @@
           const rep = data.report;
           if (rep.macLauncherApp && rep.macLauncherApp.removed) {
             appendLog(`macOS launcher app removed (${rep.macLauncherApp.path}).`);
-          } else {
+          } else if (lastStatus && lastStatus.platform !== 'linux') {
             appendLog(`Shortcuts restored: ${rep.shortcuts.revertedCount} of ${rep.shortcuts.scanned}`);
           }
           if (rep.startupAutoStart && rep.startupAutoStart.removed) {

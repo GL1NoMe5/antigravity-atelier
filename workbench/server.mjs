@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_CONFIG, mergeConfig, sanitizeConfig, isValidPatchKey } from '../src/config/schema.mjs';
-import { loadBundledSoundBank } from '../src/runtime/bundle-builder.mjs';
+import { ATELIER_VERSION, loadBundledSoundBank } from '../src/runtime/bundle-builder.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -212,6 +212,7 @@ export function createWorkbenchServer(initialConfig = DEFAULT_CONFIG) {
       if (method === 'GET') {
         sendJson(res, 200, {
           ok: true,
+          version: ATELIER_VERSION,
           installed: state.installed,
           config: state.config,
         });
@@ -237,6 +238,7 @@ export function createWorkbenchServer(initialConfig = DEFAULT_CONFIG) {
           state.installed = true;
           sendJson(res, 200, {
             ok: true,
+            version: ATELIER_VERSION,
             installed: state.installed,
             config: state.config,
           });
@@ -296,6 +298,7 @@ export function createWorkbenchServer(initialConfig = DEFAULT_CONFIG) {
       state.installed = true;
       sendJson(res, 200, {
         ok: true,
+        version: ATELIER_VERSION,
         installed: true,
         config: state.config,
       });

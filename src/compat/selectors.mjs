@@ -7,6 +7,33 @@
  * Zero RPC, zero DB reads, zero React Fiber access, zero Node built-in imports.
  */
 
+export const AGENT_LIFECYCLE_SELECTORS = Object.freeze({
+  stopGeneratingButton: Object.freeze([
+    '[data-testid="composer-stop-button"]',
+    '[data-testid="stop-button"]',
+    '[data-testid="stop-generating-button"]',
+    '[data-testid="cancel-button"]',
+    'button[aria-label*="Stop" i]:not([data-testid="subagent-stop"]):not([aria-label*="Subagent" i])',
+    'button[title*="Stop" i]:not([data-testid="subagent-stop"]):not([title*="Subagent" i])'
+  ]),
+  workingIndicator: Object.freeze([
+    '[data-testid="working-indicator"]',
+    '[data-testid="agent-working"]',
+    '[data-testid="thinking-indicator"]',
+    '[aria-busy="true"]'
+  ]),
+  approvalAction: Object.freeze([
+    '[data-testid="confirm-command-button"]',
+    '[data-testid="allow-button"]',
+    '[data-testid="approve-button"]',
+    '[data-testid="approve-action-button"]',
+    '[data-testid="permission-allow-button"]',
+    '[data-testid*="approval" i]:not([data-testid*="selector" i]):not([data-testid*="trigger" i]):not([data-testid*="preset" i]):not([aria-haspopup])',
+    '[data-testid*="permission-prompt" i]',
+    '[data-testid*="permission-request" i]'
+  ])
+});
+
 export const HOST_SELECTORS = Object.freeze({
   shell: Object.freeze([
     '.agy-shell',
@@ -107,11 +134,31 @@ export const HOST_SELECTORS = Object.freeze({
     '[data-testid="new-conversation-button"]',
     '[data-action="new-chat"]',
     '.at-new-chat-btn'
-  ])
+  ]),
+  stopGeneratingButton: AGENT_LIFECYCLE_SELECTORS.stopGeneratingButton,
+  workingIndicator: AGENT_LIFECYCLE_SELECTORS.workingIndicator,
+  approvalAction: AGENT_LIFECYCLE_SELECTORS.approvalAction
 });
 
 export const SELECTORS = HOST_SELECTORS;
-export const REQUIRED_SELECTOR_KEYS = Object.freeze(Object.keys(HOST_SELECTORS));
+export const REQUIRED_SELECTOR_KEYS = Object.freeze([
+  'shell',
+  'sidebarSplit',
+  'mainContentBody',
+  'conversationView',
+  'composerBox',
+  'composerFooter',
+  'modelSelectorTrigger',
+  'modelSelectorPanel',
+  'effortGroupRow',
+  'effortOption',
+  'overviewPanelHost',
+  'conversationList',
+  'conversationItem',
+  'conversationTitle',
+  'conversationTime',
+  'newChatButton'
+]);
 
 const CANONICAL_EFFORT_ORDER = Object.freeze(['low', 'medium', 'high', 'xhigh']);
 
@@ -450,4 +497,180 @@ export function activateNativeEffortOption(level, panelEl) {
   } catch {
     return { activated: false, level: null };
   }
+}
+
+const APPROVAL_NOISE_TESTID_RE = /(?:selector|trigger|preset|setting|dropdown|toggle)/i;
+const APPROVAL_NOISE_LABEL_RE = /\b(?:selector|preset|settings?)\b/i;
+
+function isStopButtonCandidate(el) {
+  const testid = readAttr(el, 'data-testid').toLowerCase();
+  if (testid === 'subagent-stop') return false;
+  const label = `${readAttr(el, 'aria-label')} ${readAttr(el, 'title')}`;
+  if (/\bsubagent\b/i.test(label)) return false;
+  if (typeof el.closest === 'function' && el.closest('[data-testid="subagent-node"]')) return false;
+  return true;
+}
+
+function isApprovalCandidate(el) {
+  const hasPopup = readAttr(el, 'aria-haspopup').trim().toLowerCase();
+  if (hasPopup && hasPopup !== 'false') return false;
+  const testid = readAttr(el, 'data-testid');
+  if (testid && APPROVAL_NOISE_TESTID_RE.test(testid)) return false;
+  const label = `${readAttr(el, 'aria-label')} ${readAttr(el, 'title')}`;
+  if (label.trim() && APPROVAL_NOISE_LABEL_RE.test(label)) return false;
+  if (typeof el.closest === 'function' && el.closest('.agy-composer-footer, [data-testid="composer-footer"]')) {
+    return false;
+  }
+  return true;
+}
+
+function isVisibleLifecycleElement(el) {
+  if (!el) return false;
+  if (el.isConnected === false) return false;
+  if (readAttr(el, 'data-ag-atelier-owned') === '1') return false;
+  if (typeof el.closest === 'function' && el.closest('[data-ag-atelier-owned="1"]')) return false;
+  if (el.hidden === true || el.disabled === true) return false;
+  if (readAttr(el, 'aria-hidden') === 'true' || readAttr(el, 'aria-disabled') === 'true') return false;
+  if (typeof el.closest === 'function' && el.closest('[hidden], [aria-hidden="true"]')) return false;
+
+  if (el.style) {
+    if (el.style.display === 'none' || el.style.visibility === 'hidden' || el.style.visibility === 'collapse') {
+      return false;
+    }
+    if (el.style.opacity === '0' || el.style.opacity === 0) {
+      return false;
+    }
+  }
+
+  let computedPosition = '';
+  if (
+    typeof globalThis.getComputedStyle === 'function' &&
+    typeof globalThis.Element === 'function' &&
+    el instanceof globalThis.Element
+  ) {
+    try {
+      let cur = el;
+      for (let depth = 0; depth < 4 && cur instanceof globalThis.Element; depth += 1) {
+        const cs = globalThis.getComputedStyle(cur);
+        if (cs) {
+          if (cs.display === 'none' || cs.visibility === 'hidden' || cs.visibility === 'collapse') {
+            return false;
+          }
+          if (Number.parseFloat(cs.opacity) === 0) {
+            return false;
+          }
+          if (depth === 0) {
+            computedPosition = cs.position || '';
+          }
+        }
+        cur = cur.parentElement;
+      }
+    } catch {}
+  }
+
+  let hasRect = false;
+  let rectVisible = false;
+  if (typeof el.getBoundingClientRect === 'function') {
+    hasRect = true;
+    try {
+      const rect = el.getBoundingClientRect();
+      rectVisible = Boolean(rect && rect.width > 0 && rect.height > 0);
+    } catch {
+      rectVisible = false;
+    }
+    if (!rectVisible) return false;
+  }
+
+  if ('offsetParent' in el) {
+    if (el.offsetParent !== null) return true;
+    const isFixed =
+      (el.style && el.style.position === 'fixed') ||
+      computedPosition === 'fixed';
+    return Boolean(isFixed && rectVisible);
+  }
+
+  return hasRect ? rectVisible : false;
+}
+
+function resolveActiveConversationScopes(doc) {
+  const mainBody = queryHost(doc, 'mainContentBody');
+  const convView = queryHost(doc, 'conversationView');
+  const composer = queryHost(doc, 'composerBox');
+  const scopes = [];
+
+  const addUnique = (el) => {
+    if (!el || typeof el.querySelectorAll !== 'function') return;
+    for (let i = 0; i < scopes.length; i += 1) {
+      const existing = scopes[i];
+      if (existing === el) return;
+      if (typeof existing.contains === 'function' && existing.contains(el)) return;
+    }
+    scopes.push(el);
+  };
+
+  addUnique(mainBody);
+  addUnique(convView);
+  addUnique(composer);
+
+  if (scopes.length === 0 && typeof doc.querySelectorAll === 'function') {
+    scopes.push(doc);
+  }
+  return scopes;
+}
+
+function hasVisibleMatch(scopes, tiers, predicate = null) {
+  for (let s = 0; s < scopes.length; s += 1) {
+    const scope = scopes[s];
+    if (!scope) continue;
+    for (let i = 0; i < tiers.length; i += 1) {
+      const sel = tiers[i];
+      try {
+        if (
+          typeof scope.matches === 'function' &&
+          scope.matches(sel) &&
+          isVisibleLifecycleElement(scope) &&
+          (!predicate || predicate(scope))
+        ) {
+          return true;
+        }
+        if (typeof scope.querySelectorAll === 'function') {
+          const nodes = scope.querySelectorAll(sel);
+          if (nodes && nodes.length > 0) {
+            for (let j = 0; j < nodes.length; j += 1) {
+              const node = nodes[j];
+              if (isVisibleLifecycleElement(node) && (!predicate || predicate(node))) {
+                return true;
+              }
+            }
+          }
+        }
+      } catch {
+        // Ignore unsupported CSS selector syntax in older host environments.
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Pure-DOM inspection of the active conversation area to detect whether the
+ * host agent is currently generating/working or awaiting user approval.
+ * Inspects only visible DOM elements (never hidden/detached/Atelier-owned nodes).
+ *
+ * @param {Document | Element | null | undefined} doc
+ * @returns {{ busy: boolean, awaitingApproval: boolean }}
+ */
+export function detectAgentDomState(doc) {
+  const root = doc ?? (typeof globalThis.document !== 'undefined' ? globalThis.document : null);
+  if (!root || (typeof root.querySelectorAll !== 'function' && typeof root.querySelector !== 'function')) {
+    return { busy: false, awaitingApproval: false };
+  }
+
+  const scopes = resolveActiveConversationScopes(root);
+  const awaitingApproval = hasVisibleMatch(scopes, AGENT_LIFECYCLE_SELECTORS.approvalAction, isApprovalCandidate);
+  const busy =
+    hasVisibleMatch(scopes, AGENT_LIFECYCLE_SELECTORS.stopGeneratingButton, isStopButtonCandidate) ||
+    hasVisibleMatch(scopes, AGENT_LIFECYCLE_SELECTORS.workingIndicator);
+
+  return { busy, awaitingApproval };
 }

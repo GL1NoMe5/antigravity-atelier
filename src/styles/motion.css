@@ -15,6 +15,7 @@
 [data-ag-atelier="1"] .at-settings-trigger,
 [data-ag-atelier="1"] .at-scene-card,
 [data-ag-atelier="1"] .at-setting-row,
+[data-ag-atelier="1"] .at-segment-btn,
 [data-ag-atelier="1"] .at-danger-btn,
 [data-ag-atelier="1"] .at-btn-danger-solid,
 [data-ag-atelier="1"] .at-btn-ghost,
@@ -97,17 +98,80 @@
 }
 
 [data-ag-atelier="1"] .at-popover[popover] {
-  transition:
-    opacity var(--at-dur-med) var(--at-ease-snap),
-    transform var(--at-dur-med) var(--at-ease-snap),
-    display var(--at-dur-med) allow-discrete,
-    overlay var(--at-dur-med) allow-discrete;
+  transition-property: opacity, transform, display, overlay;
+  transition-duration: var(--at-dur-med);
+  transition-timing-function: var(--at-ease-snap);
+  transition-behavior: allow-discrete;
 }
 
 @starting-style {
   [data-ag-atelier="1"] .at-popover[popover]:popover-open {
     opacity: 0;
-    transform: translate3d(0, -6px, 0) scale(0.985);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @starting-style {
+    [data-ag-atelier="1"] .at-popover[popover]:popover-open {
+      transform: translate3d(0, -6px, 0) scale(0.985);
+    }
+  }
+}
+
+/* ---------- Composer Thinking Pulse & Zen Status Toast ---------- */
+
+@keyframes at-thinking-breathe {
+  0%, 100% {
+    opacity: 0.34;
+  }
+  50% {
+    opacity: 0.96;
+  }
+}
+
+[data-ag-atelier="1"] .surface-composer::after,
+[data-ag-atelier="1"] .at-composer::after,
+[data-ag-atelier="1"] [data-testid="agent-input-box"]:not(:has(.surface-composer))::after {
+  transition: opacity 280ms var(--at-ease);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html[data-ag-atelier="1"][data-ag-agent-busy="1"]:not([data-ag-reduced-motion="1"]):not([data-ag-zen="1"]) .surface-composer::after,
+  html[data-ag-atelier="1"][data-ag-agent-busy="1"]:not([data-ag-reduced-motion="1"]):not([data-ag-zen="1"]) .at-composer::after,
+  html[data-ag-atelier="1"][data-ag-agent-busy="1"]:not([data-ag-reduced-motion="1"]):not([data-ag-zen="1"]) [data-testid="agent-input-box"]:not(:has(.surface-composer))::after {
+    animation: at-thinking-breathe 2.6s ease-in-out infinite;
+  }
+
+  html[data-ag-atelier="1"][data-ag-agent-busy="1"][data-ag-effort="xhigh"]:not([data-ag-reduced-motion="1"]):not([data-ag-zen="1"]) .surface-composer::after,
+  html[data-ag-atelier="1"][data-ag-agent-busy="1"][data-ag-effort="xhigh"]:not([data-ag-reduced-motion="1"]):not([data-ag-zen="1"]) .at-composer::after,
+  html[data-ag-atelier="1"][data-ag-agent-busy="1"][data-ag-effort="xhigh"]:not([data-ag-reduced-motion="1"]):not([data-ag-zen="1"]) [data-testid="agent-input-box"]:not(:has(.surface-composer))::after {
+    animation:
+      at-thinking-breathe 2.6s ease-in-out infinite,
+      at-ultra-flow 4.2s linear infinite;
+  }
+}
+
+[data-ag-atelier-owned="1"].at-zen-toast,
+[data-ag-zen-toast="1"] {
+  transition-property: opacity, translate, display, overlay;
+  transition-duration: var(--at-dur-med, 220ms);
+  transition-timing-function: var(--at-ease-snap, cubic-bezier(0.16, 1, 0.3, 1));
+  transition-behavior: allow-discrete;
+}
+
+@starting-style {
+  [data-ag-atelier-owned="1"].at-zen-toast,
+  [data-ag-zen-toast="1"] {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @starting-style {
+    [data-ag-atelier-owned="1"].at-zen-toast,
+    [data-ag-zen-toast="1"] {
+      translate: 0 6px;
+    }
   }
 }
 
@@ -161,6 +225,12 @@
   [data-ag-atelier="1"] .at-model-popover {
     transform: none;
   }
+
+  [data-ag-atelier-owned="1"].at-zen-toast,
+  [data-ag-zen-toast="1"] {
+    transition-duration: 0.01ms !important;
+    translate: none;
+  }
 }
 
 [data-ag-atelier="1"][data-ag-reduced-motion="1"],
@@ -176,4 +246,10 @@
 [data-ag-atelier="1"][data-ag-reduced-motion="1"] .at-popover,
 [data-ag-atelier="1"][data-ag-reduced-motion="1"] .at-model-popover {
   transform: none;
+}
+
+html[data-ag-reduced-motion="1"] [data-ag-atelier-owned="1"].at-zen-toast,
+html[data-ag-reduced-motion="1"] [data-ag-zen-toast="1"] {
+  transition-duration: 0.01ms !important;
+  translate: none;
 }

@@ -9,6 +9,7 @@
  *   4. Config JSON (~/.gemini/config/antigravity-atelier.json) & plugin directory cleanup.
  */
 
+import { execFile } from 'node:child_process';
 import crypto from 'node:crypto';
 import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
@@ -47,6 +48,27 @@ function unescapeXml(value) {
 
 function escapePosixSingleQuoted(value) {
   return `'${String(value ?? '').replaceAll("'", "'\\''")}'`;
+}
+
+function runLaunchctl(args, timeoutMs = 4000) {
+  return new Promise((resolve) => {
+    try {
+      execFile('/bin/launchctl', args, { timeout: timeoutMs }, (err) => {
+        resolve(!err);
+      });
+    } catch {
+      resolve(false);
+    }
+  });
+}
+
+function shouldSyncRealMacLaunchd(options, platform, isMacPlist, dryRun) {
+  if (dryRun || !isMacPlist) return false;
+  if (process.platform !== 'darwin' || platform !== 'darwin') return false;
+  if (options.startupDir || options.startupShortcutPath) return false;
+  const homeDir = options.homeDir || os.homedir();
+  if (path.resolve(homeDir) !== path.resolve(os.homedir())) return false;
+  return typeof process.getuid === 'function';
 }
 
 const LNK_HEADER_SIZE = 0x0000004c; // 76 bytes
@@ -1218,6 +1240,12 @@ export async function installStartupAutoStart(options = {}) {
     if (!dryRun) {
       await fs.mkdir(path.dirname(shortcutPath), { recursive: true, mode: 0o755 });
       await writeBufferAtomically(shortcutPath, Buffer.from(plistText, 'utf8'));
+      if (shouldSyncRealMacLaunchd(options, platform, true, dryRun)) {
+        const domain = `gui/${process.getuid()}`;
+        const serviceTarget = `${domain}/${MACOS_LAUNCH_AGENT_LABEL}`;
+        await runLaunchctl(['bootout', serviceTarget]);
+        await runLaunchctl(['bootstrap', domain, shortcutPath]);
+      }
     }
 
     return {
@@ -1301,6 +1329,14 @@ export async function removeStartupAutoStart(options = {}) {
   }
 
   if (!dryRun) {
+    if (shouldSyncRealMacLaunchd(options, platform, isMacPlist, dryRun)) {
+      const domain = `gui/${process.getuid()}`;
+      const serviceTarget = `${domain}/${MACOS_LAUNCH_AGENT_LABEL}`;
+      const bootedOut = await runLaunchctl(['bootout', serviceTarget]);
+      if (!bootedOut) {
+        await runLaunchctl(['bootout', domain, shortcutPath]);
+      }
+    }
     try {
       await fs.unlink(shortcutPath);
     } catch (err) {
@@ -1354,84 +1390,133 @@ export function isAntigravityShortcutMeta(parsed, filePath = '') {
   return fields.some((field) => /antigravity(?:\.exe)?/i.test(field));
 }
 
+async function getCanonicalPathKey(targetPath, isWin) {
+  let canonical;
+  try {
+    canonical = await fs.realpath(targetPath);
+  } catch {
+    canonical = path.resolve(targetPath);
+  }
+  return isWin ? canonical.toLowerCase() : canonical;
+}
+
 /**
- * Discovers Windows .lnk shortcuts targeting Antigravity across Desktop, Start Menu, and Taskbar.
+ * Discovers Windows .lnk shortcuts targeting Antigravity across Desktop (including OneDrive),
+ * 2-level nested Start Menu folders, and Taskbar.
  * Returns an empty array on non-Windows platforms unless explicit extraDirs are passed.
  * @param {{ platform?: string, homeDir?: string, env?: Record<string, string | undefined>, extraDirs?: string[] }} [options]
  * @returns {Promise<string[]>}
  */
 export async function discoverAntigravityShortcuts(options = {}) {
   const platform = options.platform || process.platform;
+  const isWin = platform === 'win32';
   const homeDir = options.homeDir || os.homedir();
-  const env = options.env || process.env;
-  const dirs = [];
+  const isRealHome = path.resolve(homeDir) === path.resolve(os.homedir());
+  const env = options.env || (isRealHome ? process.env : {});
+  /** @type {Array<{ dir: string, maxDepth: number, matchAllSubdirs: boolean }>} */
+  const searchRoots = [];
 
   if (Array.isArray(options.extraDirs)) {
-    dirs.push(...options.extraDirs);
-  } else if (platform === 'win32') {
-    const appData = env.APPDATA || path.join(homeDir, 'AppData', 'Roaming');
-    const publicDir = env.PUBLIC || 'C:\\Users\\Public';
+    for (const dir of options.extraDirs) {
+      if (dir) {
+        searchRoots.push({ dir, maxDepth: 2, matchAllSubdirs: true });
+      }
+    }
+  } else if (isWin) {
+    const appData =
+      options.homeDir && !options.env?.APPDATA
+        ? path.join(homeDir, 'AppData', 'Roaming')
+        : env.APPDATA || path.join(homeDir, 'AppData', 'Roaming');
+    const publicDir = env.PUBLIC || (isRealHome && !options.env ? 'C:\\Users\\Public' : null);
 
-    dirs.push(path.join(homeDir, 'Desktop'));
-    dirs.push(path.join(publicDir, 'Desktop'));
-    dirs.push(path.join(appData, 'Microsoft', 'Windows', 'Start Menu', 'Programs'));
-    dirs.push(
-      path.join(
+    searchRoots.push({ dir: path.join(homeDir, 'Desktop'), maxDepth: 1, matchAllSubdirs: false });
+    if (typeof env.OneDrive === 'string' && env.OneDrive.trim()) {
+      searchRoots.push({
+        dir: path.join(env.OneDrive.trim(), 'Desktop'),
+        maxDepth: 1,
+        matchAllSubdirs: false
+      });
+    }
+    if (typeof env.OneDriveCommercial === 'string' && env.OneDriveCommercial.trim()) {
+      searchRoots.push({
+        dir: path.join(env.OneDriveCommercial.trim(), 'Desktop'),
+        maxDepth: 1,
+        matchAllSubdirs: false
+      });
+    }
+    searchRoots.push({
+      dir: path.join(homeDir, 'OneDrive', 'Desktop'),
+      maxDepth: 1,
+      matchAllSubdirs: false
+    });
+    if (publicDir) {
+      searchRoots.push({
+        dir: path.join(publicDir, 'Desktop'),
+        maxDepth: 1,
+        matchAllSubdirs: false
+      });
+    }
+    searchRoots.push({
+      dir: path.join(appData, 'Microsoft', 'Windows', 'Start Menu', 'Programs'),
+      maxDepth: 2,
+      matchAllSubdirs: true
+    });
+    searchRoots.push({
+      dir: path.join(
         appData,
         'Microsoft',
         'Internet Explorer',
         'Quick Launch',
         'User Pinned',
         'TaskBar'
-      )
-    );
+      ),
+      maxDepth: 1,
+      matchAllSubdirs: false
+    });
   }
 
   const found = [];
-  const seen = new Set();
+  const seenFiles = new Set();
+  const seenDirs = new Set();
 
-  for (const dir of dirs) {
-    if (!dir) continue;
+  async function scanDirectory(dirPath, depth, maxDepth, matchAllSubdirs) {
+    if (!dirPath) return;
     let entries;
     try {
-      entries = await fs.readdir(dir, { withFileTypes: true });
+      entries = await fs.readdir(dirPath, { withFileTypes: true });
     } catch {
-      continue;
+      return;
     }
 
+    const dirKey = await getCanonicalPathKey(dirPath, isWin);
+    if (seenDirs.has(dirKey)) return;
+    seenDirs.add(dirKey);
+
     for (const entry of entries) {
-      const fullPath = path.join(dir, entry.name);
+      const fullPath = path.join(dirPath, entry.name);
       if (entry.isFile() && entry.name.toLowerCase().endsWith('.lnk')) {
-        if (seen.has(fullPath)) continue;
+        const fileKey = await getCanonicalPathKey(fullPath, isWin);
+        if (seenFiles.has(fileKey)) continue;
         try {
           const buf = await fs.readFile(fullPath);
           const parsed = parseLnkBuffer(buf);
           if (isAntigravityShortcutMeta(parsed, fullPath)) {
-            seen.add(fullPath);
+            seenFiles.add(fileKey);
             found.push(fullPath);
           }
         } catch {
           // Skip unreadable shortcut files.
         }
-      } else if (entry.isDirectory() && /antigravity/i.test(entry.name)) {
-        try {
-          const subEntries = await fs.readdir(fullPath, { withFileTypes: true });
-          for (const sub of subEntries) {
-            if (!sub.isFile() || !sub.name.toLowerCase().endsWith('.lnk')) continue;
-            const subPath = path.join(fullPath, sub.name);
-            if (seen.has(subPath)) continue;
-            const buf = await fs.readFile(subPath);
-            const parsed = parseLnkBuffer(buf);
-            if (isAntigravityShortcutMeta(parsed, subPath)) {
-              seen.add(subPath);
-              found.push(subPath);
-            }
-          }
-        } catch {
-          // Ignore unreadable subdirectories.
+      } else if (entry.isDirectory() && depth < maxDepth) {
+        if (matchAllSubdirs || /antigravity/i.test(entry.name)) {
+          await scanDirectory(fullPath, depth + 1, maxDepth, matchAllSubdirs);
         }
       }
     }
+  }
+
+  for (const root of searchRoots) {
+    await scanDirectory(root.dir, 0, root.maxDepth, root.matchAllSubdirs);
   }
 
   return found;

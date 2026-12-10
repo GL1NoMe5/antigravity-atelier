@@ -4,6 +4,7 @@
  * Usage:
  *   node src/cli/install.mjs [--install] [--dry-run] [--no-shortcuts] [--json]
  *   node src/cli/install.mjs --status [--json]
+ *   node src/cli/install.mjs --doctor [--json]
  *
  * Deploys Atelier to ~/.gemini/config/plugins/antigravity-atelier, optionally
  * adds --remote-debugging-port=0 to Antigravity Windows .lnk shortcuts with
@@ -15,16 +16,18 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { sanitizeConfig } from '../config/schema.mjs';
 import { getDefaultConfigPath, loadConfig, saveConfig } from '../config/store.mjs';
 import { ATELIER_VERSION } from '../runtime/bundle-builder.mjs';
-import { discoverCdpEndpoint, listPageTargets } from '../runtime/cdp-client.mjs';
+import { connectToPageTarget, discoverCdpEndpoint, listPageTargets } from '../runtime/cdp-client.mjs';
 import { injectOnce } from '../runtime/injector.mjs';
-import { startAtelierWatcher } from './start.mjs';
+import { MAX_WATCH_LOG_BYTES, startAtelierWatcher } from './start.mjs';
 import {
   createMacLauncherScript,
   discoverAntigravityShortcuts,
   getDefaultLockFilePath,
   getDefaultPluginDir,
+  getDefaultWatchLogPath,
   getMacLauncherAppStatus,
   getStartupAutoStartStatus,
   installMacLauncherApp,
@@ -93,6 +96,8 @@ export function parseInstallArgs(argv = process.argv.slice(2)) {
     const arg = argv[i];
     if (arg === '--status' || arg === '-s') {
       parsed.mode = 'status';
+    } else if (arg === '--doctor') {
+      parsed.mode = 'doctor';
     } else if (arg === '--install' || arg === '-i') {
       parsed.mode = 'install';
     } else if (arg === '--dry-run' || arg === '-n') {
@@ -264,6 +269,566 @@ export async function getInstallStatus(options = {}) {
     startupAutoStart,
     macLauncherApp,
     cdp
+  };
+}
+
+const DOCTOR_LIVE_EXPRESSION = `(() => {
+  const api = typeof window !== 'undefined' ? window.__agAtelier : null;
+  if (!api) return { attached: false };
+  if (typeof api.diagnose === 'function') {
+    return { attached: true, hasDiagnose: true, diagnose: api.diagnose() };
+  }
+  return {
+    attached: true,
+    hasDiagnose: false,
+    diagnose: {
+      version: api.version || null,
+      config: typeof api.getConfig === 'function' ? api.getConfig() : null,
+      sound: typeof api.getSoundStats === 'function' ? api.getSoundStats() : null
+    }
+  };
+})()`;
+
+function formatBytes(bytes) {
+  const value = Number.isFinite(bytes) && bytes >= 0 ? bytes : 0;
+  if (value < 1024) return `${value} B`;
+  if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`;
+  return `${(value / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function summarizeLiveDiagnose(rawDiagnose) {
+  const matchedSelectors = [];
+  const missedSelectors = [];
+  const selectorCounts =
+    rawDiagnose && rawDiagnose.selectors && typeof rawDiagnose.selectors === 'object'
+      ? rawDiagnose.selectors
+      : null;
+
+  if (selectorCounts) {
+    for (const [key, val] of Object.entries(selectorCounts)) {
+      const count =
+        typeof val === 'number'
+          ? val
+          : val && typeof val === 'object' && typeof val.count === 'number'
+            ? val.count
+            : val
+              ? 1
+              : 0;
+      if (count > 0) {
+        matchedSelectors.push(key);
+      } else {
+        missedSelectors.push(key);
+      }
+    }
+  }
+
+  const webgl =
+    rawDiagnose && rawDiagnose.webgl && typeof rawDiagnose.webgl === 'object'
+      ? rawDiagnose.webgl
+      : null;
+  const sound =
+    rawDiagnose && rawDiagnose.sound && typeof rawDiagnose.sound === 'object'
+      ? rawDiagnose.sound
+      : null;
+  const config =
+    rawDiagnose && rawDiagnose.config && typeof rawDiagnose.config === 'object'
+      ? rawDiagnose.config
+      : null;
+
+  const scene = rawDiagnose?.scene || config?.asciiScene || null;
+  const soundProfile = sound?.profile || config?.soundProfile || null;
+  const soundEnabled =
+    typeof config?.soundEffects === 'boolean'
+      ? config.soundEffects
+      : typeof sound?.enabled === 'boolean'
+        ? sound.enabled
+        : null;
+  const soundMode = soundEnabled === false ? 'off' : soundProfile || 'full';
+
+  return {
+    version: rawDiagnose?.version || null,
+    platform: rawDiagnose?.platform || null,
+    scene,
+    soundMode,
+    soundProfile,
+    zenHidden: Boolean(rawDiagnose?.zenHidden),
+    agentBusy: Boolean(rawDiagnose?.agentBusy),
+    awaitingApproval: Boolean(rawDiagnose?.awaitingApproval),
+    matchedSelectors,
+    missedSelectors,
+    selectorCounts,
+    webgl,
+    sound,
+    config
+  };
+}
+
+/**
+ * Runs a strictly read-only end-to-end health diagnostic covering plugin installation
+ * & version match, config JSON validity, watcher daemon & log size, launch integration,
+ * loopback CDP connectivity, and live window `window.__agAtelier?.diagnose?.()` inspection.
+ * Never mutates files, shortcuts, or processes.
+ * @param {{
+ *   homeDir?: string,
+ *   configPath?: string,
+ *   pluginDir?: string,
+ *   lockFilePath?: string,
+ *   watchLogPath?: string,
+ *   shortcutPaths?: string[],
+ *   startupDir?: string,
+ *   startupShortcutPath?: string,
+ *   macLauncherAppPath?: string,
+ *   antigravityAppPath?: string,
+ *   platform?: string,
+ *   env?: Record<string, string | undefined>,
+ *   port?: number | string,
+ *   portFile?: string,
+ *   skipCdp?: boolean,
+ *   timeoutMs?: number
+ * }} [options]
+ */
+export async function runDoctorDiagnostics(options = {}) {
+  const platform = options.platform || process.platform;
+  const homeDir = options.homeDir || os.homedir();
+  const timeoutMs = Number.isFinite(options.timeoutMs) ? options.timeoutMs : 2000;
+  const watchLogPath = options.watchLogPath || getDefaultWatchLogPath({ homeDir });
+
+  const baseStatus = await getInstallStatus({
+    ...options,
+    platform,
+    homeDir,
+    skipCdp: true
+  });
+
+  const checks = [];
+
+  // 1. Plugin install & version match
+  let installedVersion = null;
+  let pluginPackageValid = false;
+  if (baseStatus.pluginInstalled) {
+    try {
+      const pkgRaw = await fs.readFile(path.join(baseStatus.pluginDir, 'package.json'), 'utf8');
+      const pkg = JSON.parse(pkgRaw);
+      if (pkg && typeof pkg === 'object') {
+        pluginPackageValid = true;
+        if (typeof pkg.version === 'string' && pkg.version.trim()) {
+          installedVersion = pkg.version.trim();
+        }
+      }
+    } catch {
+      pluginPackageValid = false;
+    }
+    if (!installedVersion) {
+      try {
+        const manRaw = await fs.readFile(
+          path.join(baseStatus.pluginDir, 'atelier-install.json'),
+          'utf8'
+        );
+        const manifest = JSON.parse(manRaw);
+        if (typeof manifest?.version === 'string' && manifest.version.trim()) {
+          installedVersion = manifest.version.trim();
+        }
+      } catch {
+        // Manifest optional.
+      }
+    }
+  }
+  const versionMatch =
+    baseStatus.pluginInstalled &&
+    pluginPackageValid &&
+    (!installedVersion || installedVersion === ATELIER_VERSION);
+
+  const pluginInfo = {
+    installed: baseStatus.pluginInstalled,
+    pluginDir: baseStatus.pluginDir,
+    expectedVersion: ATELIER_VERSION,
+    installedVersion,
+    versionMatch
+  };
+
+  if (!baseStatus.pluginInstalled) {
+    checks.push({
+      id: 'plugin',
+      label: 'Plugin install',
+      status: 'warn',
+      summary: 'Not installed',
+      detail: baseStatus.pluginDir
+    });
+  } else if (!pluginPackageValid) {
+    checks.push({
+      id: 'plugin',
+      label: 'Plugin install',
+      status: 'fail',
+      summary: 'Installed package.json is unreadable or invalid JSON',
+      detail: baseStatus.pluginDir
+    });
+  } else if (!versionMatch) {
+    checks.push({
+      id: 'plugin',
+      label: 'Plugin install',
+      status: 'warn',
+      summary: `Version mismatch (installed v${installedVersion}, current v${ATELIER_VERSION})`,
+      detail: 'Run reinstall/update to refresh plugin files'
+    });
+  } else {
+    checks.push({
+      id: 'plugin',
+      label: 'Plugin install',
+      status: 'ok',
+      summary: `Installed v${installedVersion || ATELIER_VERSION} (matches current)`,
+      detail: baseStatus.pluginDir
+    });
+  }
+
+  // 2. Config file validity
+  let configValid = true;
+  let configError = null;
+  let sanitizedConfig = baseStatus.config;
+  if (baseStatus.configExists) {
+    try {
+      const rawCfg = await fs.readFile(baseStatus.configPath, 'utf8');
+      const parsedCfg = JSON.parse(rawCfg);
+      if (!parsedCfg || typeof parsedCfg !== 'object' || Array.isArray(parsedCfg)) {
+        configValid = false;
+        configError = 'Config root must be a JSON object';
+      } else {
+        sanitizedConfig = sanitizeConfig(parsedCfg);
+      }
+    } catch (err) {
+      configValid = false;
+      configError = err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  const configSoundMode =
+    sanitizedConfig.soundEffects === false
+      ? 'off'
+      : sanitizedConfig.soundProfile || 'full';
+
+  const configInfo = {
+    exists: baseStatus.configExists,
+    valid: configValid,
+    path: baseStatus.configPath,
+    config: sanitizedConfig,
+    error: configError
+  };
+
+  if (!configValid) {
+    checks.push({
+      id: 'config',
+      label: 'Config file',
+      status: 'fail',
+      summary: 'Invalid config JSON',
+      detail: configError || baseStatus.configPath
+    });
+  } else if (!baseStatus.configExists) {
+    checks.push({
+      id: 'config',
+      label: 'Config file',
+      status: 'ok',
+      summary: `Default config active (scene: ${sanitizedConfig.asciiScene}, sound: ${configSoundMode})`,
+      detail: baseStatus.configPath
+    });
+  } else {
+    checks.push({
+      id: 'config',
+      label: 'Config file',
+      status: 'ok',
+      summary: `Valid (scene: ${sanitizedConfig.asciiScene}, sound: ${configSoundMode})`,
+      detail: baseStatus.configPath
+    });
+  }
+
+  // 3. Watcher PID / running status & log size
+  const lockExists = fsSync.existsSync(baseStatus.lockFilePath);
+  const staleLock = lockExists && !baseStatus.watcherActive;
+  let logExists = false;
+  let logSizeBytes = 0;
+  try {
+    const logStat = await fs.stat(watchLogPath);
+    if (logStat.isFile()) {
+      logExists = true;
+      logSizeBytes = logStat.size;
+    }
+  } catch {
+    logExists = false;
+    logSizeBytes = 0;
+  }
+  const logOversized = logSizeBytes > MAX_WATCH_LOG_BYTES;
+
+  const watcherInfo = {
+    active: baseStatus.watcherActive,
+    pid: baseStatus.watcherPid,
+    lockFilePath: baseStatus.lockFilePath,
+    staleLock,
+    logPath: watchLogPath,
+    logExists,
+    logSizeBytes,
+    maxLogBytes: MAX_WATCH_LOG_BYTES,
+    logOversized
+  };
+
+  const logLabel = logExists
+    ? `log ${formatBytes(logSizeBytes)}${logOversized ? ' (>256 KB cap)' : ''}`
+    : 'no log yet';
+  if (baseStatus.watcherActive) {
+    checks.push({
+      id: 'watcher',
+      label: 'Watch daemon',
+      status: logOversized ? 'warn' : 'ok',
+      summary: `Running (PID ${baseStatus.watcherPid}), ${logLabel}`,
+      detail: watchLogPath
+    });
+  } else if (staleLock) {
+    checks.push({
+      id: 'watcher',
+      label: 'Watch daemon',
+      status: 'warn',
+      summary: `Stopped (stale lock file), ${logLabel}`,
+      detail: baseStatus.lockFilePath
+    });
+  } else {
+    checks.push({
+      id: 'watcher',
+      label: 'Watch daemon',
+      status: baseStatus.pluginInstalled ? 'warn' : 'info',
+      summary: `Stopped, ${logLabel}`,
+      detail: watchLogPath
+    });
+  }
+
+  // 4. Shortcuts / LaunchAgent / macOS Launcher App status
+  const patchedShortcutsCount = baseStatus.shortcuts.filter((s) => s.hasDebugFlag).length;
+  const integrationInfo = {
+    platform,
+    shortcuts: baseStatus.shortcuts,
+    patchedShortcutsCount,
+    startupAutoStart: baseStatus.startupAutoStart,
+    macLauncherApp: baseStatus.macLauncherApp
+  };
+
+  if (platform === 'darwin') {
+    const appReady = Boolean(baseStatus.macLauncherApp?.installed);
+    const agentReady = Boolean(baseStatus.startupAutoStart?.enabled);
+    checks.push({
+      id: 'integration',
+      label: 'macOS integration',
+      status:
+        appReady && agentReady
+          ? 'ok'
+          : baseStatus.pluginInstalled || appReady || agentReady
+            ? 'warn'
+            : 'info',
+      summary: `Launcher app ${appReady ? 'ready' : 'not installed'}, LaunchAgent ${agentReady ? 'enabled' : 'disabled'}`,
+      detail: baseStatus.startupAutoStart?.path || baseStatus.macLauncherApp?.path || ''
+    });
+  } else if (platform === 'win32') {
+    const total = baseStatus.shortcuts.length;
+    const startupEnabled = Boolean(baseStatus.startupAutoStart?.enabled);
+    const shortcutPart =
+      total > 0
+        ? `${patchedShortcutsCount} of ${total} shortcut(s) ready`
+        : 'no Antigravity .lnk shortcuts found';
+    checks.push({
+      id: 'integration',
+      label: 'Shortcuts & auto-start',
+      status:
+        patchedShortcutsCount > 0 && startupEnabled
+          ? 'ok'
+          : baseStatus.pluginInstalled || total > 0
+            ? 'warn'
+            : 'info',
+      summary: `${shortcutPart}; Startup ${startupEnabled ? 'enabled' : 'disabled'}`,
+      detail: baseStatus.startupAutoStart?.path || ''
+    });
+  } else {
+    checks.push({
+      id: 'integration',
+      label: 'Linux launch integration',
+      status: 'info',
+      summary: 'Manual launch flag (--remote-debugging-port=0)',
+      detail: 'Start Antigravity with --remote-debugging-port=0 and run npm run start:atelier'
+    });
+  }
+
+  // 5. Loopback CDP connectivity & 6. Live window runtime diagnose()
+  let cdpInfo = {
+    active: false,
+    skipped: Boolean(options.skipCdp),
+    port: null,
+    source: null,
+    windowCount: 0,
+    windows: []
+  };
+  const liveWindows = [];
+
+  if (options.skipCdp) {
+    checks.push({
+      id: 'cdp',
+      label: 'Loopback CDP',
+      status: 'info',
+      summary: 'Skipped',
+      detail: 'CDP probe skipped by option'
+    });
+    checks.push({
+      id: 'runtime',
+      label: 'Live runtime',
+      status: 'info',
+      summary: 'Skipped (CDP check skipped)',
+      detail: ''
+    });
+  } else {
+    let targets = [];
+    try {
+      const endpoint = await discoverCdpEndpoint({
+        port: options.port,
+        portFile: options.portFile,
+        platform,
+        homeDir,
+        env: options.env
+      });
+      if (endpoint) {
+        const listed = await listPageTargets({ endpoint, timeoutMs });
+        targets = listed.targets;
+        cdpInfo = {
+          active: targets.length > 0,
+          skipped: false,
+          port: endpoint.port,
+          source: endpoint.source,
+          windowCount: targets.length,
+          windows: targets.map((t) => ({ id: t.id, title: t.title }))
+        };
+      }
+    } catch (err) {
+      cdpInfo = {
+        active: false,
+        skipped: false,
+        port: null,
+        source: null,
+        windowCount: 0,
+        windows: [],
+        error: err instanceof Error ? err.message : String(err)
+      };
+    }
+
+    if (cdpInfo.active) {
+      checks.push({
+        id: 'cdp',
+        label: 'Loopback CDP',
+        status: 'ok',
+        summary: `Connected on 127.0.0.1:${cdpInfo.port} (${cdpInfo.windowCount} window(s))`,
+        detail: cdpInfo.source || `127.0.0.1:${cdpInfo.port}`
+      });
+
+      for (const target of targets) {
+        let session = null;
+        try {
+          session = await connectToPageTarget(target, { timeoutMs });
+          const result = await session.evaluate(DOCTOR_LIVE_EXPRESSION, { timeoutMs });
+          if (result && result.attached) {
+            const summary = summarizeLiveDiagnose(result.diagnose);
+            liveWindows.push({
+              id: target.id,
+              title: target.title,
+              attached: true,
+              hasDiagnose: Boolean(result.hasDiagnose),
+              ...summary
+            });
+          } else {
+            liveWindows.push({
+              id: target.id,
+              title: target.title,
+              attached: false
+            });
+          }
+        } catch (err) {
+          liveWindows.push({
+            id: target.id,
+            title: target.title,
+            attached: false,
+            error: err instanceof Error ? err.message : String(err)
+          });
+        } finally {
+          if (session) {
+            await session.close().catch(() => {});
+          }
+        }
+      }
+
+      const attachedWindows = liveWindows.filter((w) => w.attached);
+      if (attachedWindows.length === 0) {
+        checks.push({
+          id: 'runtime',
+          label: 'Live runtime',
+          status: 'warn',
+          summary: `Atelier not yet attached (${targets.length} open window(s))`,
+          detail: 'Start the watch daemon or run `npm run inject` to attach'
+        });
+      } else {
+        const primary = attachedWindows[0];
+        const totalSelectors =
+          primary.matchedSelectors.length + primary.missedSelectors.length;
+        const selectorPart =
+          totalSelectors > 0
+            ? `selectors ${primary.matchedSelectors.length}/${totalSelectors}`
+            : 'selectors n/a';
+        const webglPart = primary.webgl
+          ? `renderer ${primary.webgl.renderer || 'unknown'}${primary.webgl.paused ? ' (paused)' : ''}`
+          : 'renderer n/a';
+        const soundPart = primary.sound
+          ? `sound ${primary.soundMode} (${primary.sound.decodedCount ?? 0} decoded)`
+          : `sound ${primary.soundMode || 'n/a'}`;
+        const scenePart = `scene ${primary.scene || 'unknown'}`;
+        const hasMissingCritical =
+          primary.missedSelectors.includes('shell') ||
+          (primary.scene !== 'off' && primary.webgl?.renderer === 'none');
+        checks.push({
+          id: 'runtime',
+          label: 'Live runtime',
+          status: hasMissingCritical ? 'warn' : 'ok',
+          summary: `${attachedWindows.length}/${targets.length} attached · ${scenePart} · ${soundPart} · ${webglPart} · ${selectorPart}`,
+          detail:
+            totalSelectors === 0
+              ? 'Re-inject or reload window to enable full selector & WebGL2 diagnostics'
+              : primary.missedSelectors.length > 0
+                ? `Missed selectors: ${primary.missedSelectors.join(', ')}`
+                : 'All tracked host selectors matched'
+        });
+      }
+    } else {
+      checks.push({
+        id: 'cdp',
+        label: 'Loopback CDP',
+        status: baseStatus.pluginInstalled ? 'warn' : 'info',
+        summary: 'Not connected',
+        detail: cdpInfo.error || 'Waiting for Antigravity with --remote-debugging-port=0'
+      });
+      checks.push({
+        id: 'runtime',
+        label: 'Live runtime',
+        status: 'info',
+        summary: 'Skipped (no open Antigravity CDP window)',
+        detail: ''
+      });
+    }
+  }
+
+  const ok = !checks.some((c) => c.status === 'fail');
+  const healthy = checks.every((c) => c.status === 'ok' || c.status === 'info');
+
+  return {
+    ok,
+    healthy,
+    version: ATELIER_VERSION,
+    platform,
+    timestamp: new Date().toISOString(),
+    checks,
+    plugin: pluginInfo,
+    config: configInfo,
+    watcher: watcherInfo,
+    integration: integrationInfo,
+    cdp: cdpInfo,
+    windows: liveWindows
   };
 }
 
@@ -481,9 +1046,12 @@ export async function installAtelier(options = {}) {
     const startedRes = await startAtelierWatcher({
       rootDir: fsSync.existsSync(path.join(pluginDir, 'src')) ? pluginDir : rootDir,
       homeDir,
+      lockFilePath: options.lockFilePath,
+      watchLogPath: options.watchLogPath,
       configPath,
       port: options.port,
-      mode: 'background'
+      mode: 'background',
+      restartIfRunning: options.restartIfRunning !== false
     });
     watcherStart = {
       attempted: true,
@@ -583,9 +1151,12 @@ function printHumanInstall(report) {
   }
 
   if (report.watcherStart && report.watcherStart.attempted) {
-    lines.push(
-      `  Watcher:      ${report.watcherStart.alreadyRunning ? `already running (PID ${report.watcherStart.pid})` : `started in background (PID ${report.watcherStart.pid})`}`
-    );
+    const watcherMsg = report.watcherStart.restarted
+      ? `restarted in background (PID ${report.watcherStart.pid})`
+      : report.watcherStart.alreadyRunning
+        ? `already running (PID ${report.watcherStart.pid})`
+        : `started in background (PID ${report.watcherStart.pid})`;
+    lines.push(`  Watcher:      ${watcherMsg}`);
   }
 
   if (report.liveInjection.attempted && report.liveInjection.ok) {
@@ -597,6 +1168,10 @@ function printHumanInstall(report) {
       lines.push(
         '  Next step:    quit Antigravity (Cmd+Q) and open "Antigravity Atelier" from ~/Applications or Spotlight (or run `open -a "Antigravity" --args --remote-debugging-port=0`).'
       );
+    } else if (report.platform === 'linux') {
+      lines.push(
+        '  Next step:    launch Antigravity with `--remote-debugging-port=0` and run `npm run start:atelier`.'
+      );
     } else {
       lines.push(
         '  Next step:    relaunch Antigravity via its shortcut and run `npm run start:atelier` (or open Start Antigravity Atelier.cmd).'
@@ -605,6 +1180,56 @@ function printHumanInstall(report) {
   }
 
   lines.push('  Revert:       run `node src/cli/remove.mjs` or click "Uninstall & restore stock" in Settings.');
+  process.stdout.write(`${lines.join('\n')}\n`);
+}
+
+function printHumanDoctor(report) {
+  const badges = { ok: 'OK  ', warn: 'WARN', fail: 'FAIL', info: 'INFO' };
+  const lines = [
+    `Antigravity Atelier v${report.version} — Doctor Diagnostics (${report.platform})`,
+    ''
+  ];
+
+  for (const check of report.checks) {
+    const badge = badges[check.status] || 'INFO';
+    lines.push(`  [${badge}] ${check.label}: ${check.summary}`);
+    if (check.detail) {
+      lines.push(`         ${check.detail}`);
+    }
+  }
+
+  if (Array.isArray(report.windows) && report.windows.length > 0) {
+    lines.push('');
+    lines.push('  Live windows:');
+    for (const win of report.windows) {
+      const title = win.title || win.id || 'Antigravity';
+      if (!win.attached) {
+        lines.push(`    - ${title}: not attached${win.error ? ` (${win.error})` : ''}`);
+        continue;
+      }
+      const totalSel = win.matchedSelectors.length + win.missedSelectors.length;
+      const selLabel = totalSel > 0 ? `${win.matchedSelectors.length}/${totalSel}` : 'n/a';
+      const webglLabel = win.webgl
+        ? `${win.webgl.renderer || 'unknown'}${win.webgl.paused ? ' paused' : ''}`
+        : 'n/a';
+      const decoded = win.sound?.decodedCount ?? 0;
+      lines.push(
+        `    - ${title}: scene=${win.scene || 'n/a'} sound=${win.soundMode || 'n/a'} (decoded=${decoded}) webgl=${webglLabel} selectors=${selLabel}`
+      );
+      if (win.missedSelectors.length > 0) {
+        lines.push(`      missed: ${win.missedSelectors.join(', ')}`);
+      }
+    }
+  }
+
+  lines.push('');
+  lines.push(
+    report.ok
+      ? report.healthy
+        ? '  Summary: All diagnostic checks passed.'
+        : '  Summary: Diagnostics completed with warnings (read-only).'
+      : '  Summary: One or more diagnostic checks failed (read-only).'
+  );
   process.stdout.write(`${lines.join('\n')}\n`);
 }
 
@@ -618,9 +1243,23 @@ async function runCli() {
         'Usage:',
         '  node src/cli/install.mjs [--install] [--start] [--dry-run] [--no-shortcuts] [--no-startup] [--json]',
         '  node src/cli/install.mjs --status [--json]',
+        '  node src/cli/install.mjs --doctor [--json]',
         ''
       ].join('\n')
     );
+    return;
+  }
+
+  if (args.mode === 'doctor') {
+    const report = await runDoctorDiagnostics({ port: args.port });
+    if (args.json) {
+      process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+    } else {
+      printHumanDoctor(report);
+    }
+    if (!report.ok) {
+      process.exitCode = 1;
+    }
     return;
   }
 

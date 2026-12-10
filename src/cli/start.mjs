@@ -29,7 +29,76 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const DEFAULT_ROOT_DIR = path.resolve(__dirname, '..', '..');
 
+export const MAX_WATCH_LOG_BYTES = 262144; // 256 KB
+export const WATCH_LOG_KEEP_BYTES = 65536; // 64 KB
+
 export { getDefaultWatchLogPath };
+
+/**
+ * Truncates/trims the background watcher log file to keep only the trailing
+ * ~64 KB whenever it exceeds 256 KB so long-lived daemons never grow unboundedly.
+ * @param {string} watchLogPath
+ * @param {{ maxBytes?: number, keepBytes?: number }} [options]
+ * @returns {Promise<{ rotated: boolean, previousSize: number, newSize: number }>}
+ */
+export async function rotateWatchLogIfNeeded(watchLogPath, options = {}) {
+  const maxBytes =
+    Number.isFinite(options.maxBytes) && options.maxBytes > 0
+      ? Math.floor(options.maxBytes)
+      : MAX_WATCH_LOG_BYTES;
+  const rawKeep =
+    Number.isFinite(options.keepBytes) && options.keepBytes > 0
+      ? Math.floor(options.keepBytes)
+      : WATCH_LOG_KEEP_BYTES;
+  const keepBytes = Math.min(rawKeep, maxBytes);
+
+  let stat;
+  try {
+    stat = await fs.stat(watchLogPath);
+  } catch (err) {
+    if (err && err.code === 'ENOENT') {
+      return { rotated: false, previousSize: 0, newSize: 0 };
+    }
+    throw err;
+  }
+
+  if (!stat.isFile() || stat.size <= maxBytes) {
+    return { rotated: false, previousSize: stat.size, newSize: stat.size };
+  }
+
+  const bytesToRead = Math.min(stat.size, keepBytes);
+  const startOffset = Math.max(0, stat.size - bytesToRead);
+  const tailBuffer = Buffer.allocUnsafe(bytesToRead);
+
+  let fh = null;
+  let bytesRead = 0;
+  try {
+    fh = await fs.open(watchLogPath, 'r');
+    const res = await fh.read(tailBuffer, 0, bytesToRead, startOffset);
+    bytesRead = res.bytesRead;
+  } finally {
+    if (fh) {
+      await fh.close().catch(() => {});
+    }
+  }
+
+  let kept = tailBuffer.subarray(0, bytesRead);
+  // Align to the next newline when possible so we keep whole UTF-8 log lines.
+  const searchLimit = Math.min(kept.length - 1, 4096);
+  if (searchLimit > 0) {
+    const nlIdx = kept.indexOf(0x0a);
+    if (nlIdx >= 0 && nlIdx < searchLimit) {
+      kept = kept.subarray(nlIdx + 1);
+    }
+  }
+
+  await fs.writeFile(watchLogPath, kept);
+  return {
+    rotated: true,
+    previousSize: stat.size,
+    newSize: kept.length
+  };
+}
 
 /**
  * Parses CLI flags for start.mjs.
@@ -111,7 +180,8 @@ async function healShortcutsIfOptedIn(rootDir, homeDir) {
 }
 
 /**
- * Starts the Atelier watch daemon cleanly (idempotent if already active).
+ * Starts the Atelier watch daemon cleanly (idempotent if already active, or
+ * cleanly restarts an active daemon when restartIfRunning is true).
  * @param {{
  *   rootDir?: string,
  *   homeDir?: string,
@@ -120,6 +190,7 @@ async function healShortcutsIfOptedIn(rootDir, homeDir) {
  *   configPath?: string,
  *   port?: number | string,
  *   mode?: 'background' | 'foreground',
+ *   restartIfRunning?: boolean,
  *   dryRun?: boolean
  * }} [options]
  */
@@ -130,24 +201,60 @@ export async function startAtelierWatcher(options = {}) {
   const watchLogPath = options.watchLogPath || getDefaultWatchLogPath({ homeDir });
   const injectorPath = path.join(rootDir, 'src', 'runtime', 'injector.mjs');
   const mode = options.mode === 'foreground' ? 'foreground' : 'background';
+  const restartIfRunning = Boolean(options.restartIfRunning);
   const dryRun = Boolean(options.dryRun);
+
+  let restarted = false;
+  let previousPid = null;
 
   const existing = await readActiveLock(lockFilePath);
   if (existing.active) {
-    if (!dryRun) {
-      await healShortcutsIfOptedIn(rootDir, homeDir);
+    if (!restartIfRunning) {
+      if (!dryRun) {
+        await healShortcutsIfOptedIn(rootDir, homeDir);
+      }
+      return {
+        ok: true,
+        version: ATELIER_VERSION,
+        mode,
+        dryRun,
+        started: false,
+        alreadyRunning: true,
+        restarted: false,
+        pid: existing.pid,
+        lockFilePath,
+        watchLogPath
+      };
     }
-    return {
-      ok: true,
-      version: ATELIER_VERSION,
-      mode,
-      dryRun,
-      started: false,
-      alreadyRunning: true,
-      pid: existing.pid,
-      lockFilePath,
-      watchLogPath
-    };
+
+    if (dryRun) {
+      return {
+        ok: true,
+        version: ATELIER_VERSION,
+        mode,
+        dryRun: true,
+        started: false,
+        wouldStart: true,
+        wouldRestart: true,
+        alreadyRunning: true,
+        restarted: false,
+        previousPid: existing.pid,
+        pid: existing.pid,
+        injectorPath,
+        lockFilePath,
+        watchLogPath
+      };
+    }
+
+    previousPid = existing.pid;
+    await stopAtelierWatcher({ homeDir, lockFilePath });
+    if (previousPid && previousPid !== process.pid) {
+      const stopDeadline = Date.now() + 800;
+      while (Date.now() < stopDeadline && isPidAlive(previousPid)) {
+        await delay(50);
+      }
+    }
+    restarted = true;
   }
 
   if (dryRun) {
@@ -159,6 +266,7 @@ export async function startAtelierWatcher(options = {}) {
       started: false,
       wouldStart: true,
       alreadyRunning: false,
+      restarted: false,
       pid: null,
       injectorPath,
       lockFilePath,
@@ -199,6 +307,8 @@ export async function startAtelierWatcher(options = {}) {
       dryRun: false,
       started: true,
       alreadyRunning: false,
+      restarted,
+      ...(previousPid !== null ? { previousPid } : {}),
       pid: daemon.pid,
       lockFilePath,
       watchLogPath
@@ -206,6 +316,7 @@ export async function startAtelierWatcher(options = {}) {
   }
 
   await fs.mkdir(path.dirname(watchLogPath), { recursive: true });
+  await rotateWatchLogIfNeeded(watchLogPath).catch(() => {});
   const logFd = fsSync.openSync(watchLogPath, 'a');
 
   const childArgs = [injectorPath, '--watch'];
@@ -214,6 +325,12 @@ export async function startAtelierWatcher(options = {}) {
   }
   if (options.configPath) {
     childArgs.push(`--config=${options.configPath}`);
+  }
+  if (options.homeDir) {
+    childArgs.push(`--home-dir=${homeDir}`);
+  }
+  if (options.lockFilePath) {
+    childArgs.push(`--lock-file=${lockFilePath}`);
   }
 
   let child;
@@ -257,6 +374,8 @@ export async function startAtelierWatcher(options = {}) {
     dryRun: false,
     started: lockReady || alive,
     alreadyRunning: false,
+    restarted,
+    ...(previousPid !== null ? { previousPid } : {}),
     pid: childPid,
     lockReady,
     lockFilePath,
@@ -317,7 +436,7 @@ function printHumanStart(report) {
 
   process.stdout.write(
     [
-      `Antigravity Atelier v${report.version} — Background Watcher Started`,
+      `Antigravity Atelier v${report.version} — Background Watcher ${report.restarted ? 'Restarted' : 'Started'}`,
       `  PID:       ${report.pid ?? 'unknown'}`,
       `  Log file:  ${report.watchLogPath}`,
       '  Stop:      run `npm run stop:atelier` (or `node src/cli/start.mjs --stop`).',

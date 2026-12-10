@@ -12,6 +12,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { sanitizeConfig } from '../config/schema.mjs';
@@ -19,6 +20,7 @@ import { getDefaultConfigPath, loadConfig, updateConfig } from '../config/store.
 import {
   ATELIER_BINDING_NAME,
   buildInjectBundle,
+  createBundleTemplate,
   DESTROY_EXPRESSION
 } from './bundle-builder.mjs';
 import { connectToPageTarget, listPageTargets } from './cdp-client.mjs';
@@ -46,6 +48,8 @@ export function parseInjectorArgs(argv = process.argv.slice(2)) {
     port: undefined,
     portFile: undefined,
     configPath: undefined,
+    homeDir: undefined,
+    lockFilePath: undefined,
     quiet: false,
     help: false
   };
@@ -67,6 +71,10 @@ export function parseInjectorArgs(argv = process.argv.slice(2)) {
       result.portFile = arg.slice('--port-file='.length);
     } else if (arg.startsWith('--config=')) {
       result.configPath = arg.slice('--config='.length);
+    } else if (arg.startsWith('--home-dir=')) {
+      result.homeDir = arg.slice('--home-dir='.length);
+    } else if (arg.startsWith('--lock-file=')) {
+      result.lockFilePath = arg.slice('--lock-file='.length);
     }
   }
 
@@ -239,7 +247,17 @@ export async function startWatchDaemon(options = {}) {
   const secretToken = crypto.randomBytes(24).toString('hex');
   let stopping = false;
   let currentConfig = await loadConfig(configPath);
-  let currentBundle = buildInjectBundle({ rootDir, config: currentConfig });
+  /** @type {Map<string, { rootDir: string, version: string, render: (config?: Record<string, unknown>) => string }>} */
+  const bundleTemplateCache = new Map();
+  function renderDaemonBundle(config) {
+    let template = bundleTemplateCache.get(rootDir);
+    if (!template) {
+      template = createBundleTemplate({ rootDir });
+      bundleTemplateCache.set(rootDir, template);
+    }
+    return template.render(config);
+  }
+  let currentBundle = renderDaemonBundle(currentConfig);
   let lastKnownConfigJson = JSON.stringify(currentConfig);
 
   /** @type {Map<string, { target: any, session: any, mainFrameId: string | null, contexts: Map<number, { frameId: string | null, isDefault: boolean }>, docScriptId: string | null }>} */
@@ -391,7 +409,7 @@ export async function startWatchDaemon(options = {}) {
     const saved = await updateConfig(patch, configPath);
     currentConfig = saved;
     lastKnownConfigJson = JSON.stringify(currentConfig);
-    currentBundle = buildInjectBundle({ rootDir, config: currentConfig });
+    currentBundle = renderDaemonBundle(currentConfig);
     await broadcastConfigToTargets(excludeId);
   }
 
@@ -578,14 +596,19 @@ export async function startWatchDaemon(options = {}) {
       if (diskJson !== lastKnownConfigJson) {
         currentConfig = diskConfig;
         lastKnownConfigJson = diskJson;
-        currentBundle = buildInjectBundle({ rootDir, config: currentConfig });
+        currentBundle = renderDaemonBundle(currentConfig);
         await broadcastConfigToTargets(null);
       }
 
       // Discover any newly opened Antigravity page targets
+      const isIsolatedHome =
+        Boolean(options.homeDir) &&
+        path.resolve(options.homeDir) !== path.resolve(os.homedir());
       const discovery = await listPageTargets({
         port: options.port,
         portFile: options.portFile,
+        homeDir: options.homeDir,
+        ...(isIsolatedHome && !options.port && !options.portFile ? { env: {} } : {}),
         timeoutMs: 2000
       });
 
@@ -679,6 +702,8 @@ async function runCli() {
       port: args.port,
       portFile: args.portFile,
       configPath: args.configPath,
+      homeDir: args.homeDir,
+      lockFilePath: args.lockFilePath,
       onLog: log,
       onUninstalled: () => {
         log('Uninstall complete: stock Antigravity UI has been restored.');

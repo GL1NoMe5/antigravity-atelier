@@ -17,6 +17,12 @@ const SCENE_CARDS = Object.freeze([
   { id: 'dragon', label: 'Jade Dragon', fullLabel: 'Jade Dragon' }
 ]);
 
+const SOUND_MODES = Object.freeze([
+  { id: 'off', label: 'Off' },
+  { id: 'focused', label: 'Focused' },
+  { id: 'full', label: 'Full' }
+]);
+
 const THUMB_W = 224;
 const THUMB_H = 140;
 const THUMB_FRAME_MS = 1000 / 12;
@@ -2274,14 +2280,17 @@ function renderThumbCanvas(canvas, sceneId, timeSec, staticCanvas) {
  * @param {object} options
  * @param {HTMLElement} options.mountEl
  * @param {Partial<typeof DEFAULT_CONFIG>} [options.config]
+ * @param {object} [options.sound]
+ * @param {string} [options.version]
  * @param {(nextConfig: typeof DEFAULT_CONFIG, patch: Record<string, unknown>) => void} [options.onConfigChange]
  * @param {() => void} [options.onUninstall]
- * @returns {{ updateConfig: (nextConfig: Partial<typeof DEFAULT_CONFIG>) => void, open: () => void, close: () => void, destroy: () => void }}
+ * @returns {{ updateConfig: (nextConfig: Partial<typeof DEFAULT_CONFIG>) => void, open: () => void, close: () => void, toggle: () => void, isOpen: () => boolean, destroy: () => void }}
  */
 export function createSettingsPopover({
   mountEl,
   config,
   sound,
+  version,
   onConfigChange,
   onUninstall
 } = {}) {
@@ -2295,11 +2304,12 @@ export function createSettingsPopover({
   let currentConfig = sanitizeConfig(config || DEFAULT_CONFIG);
   let lastActiveScene =
     currentConfig.asciiScene !== 'off' ? currentConfig.asciiScene : DEFAULT_CONFIG.asciiScene;
-  let isOpen = false;
+  let popoverOpen = false;
   let destroyed = false;
 
   let rafId = 0;
   let lastThumbPaintAt = 0;
+  let skipNextRafPaint = false;
   let simTime = 1.4;
   let activeThumbDpr = getTargetThumbDpr();
   let thumbsInitialized = false;
@@ -2343,6 +2353,12 @@ export function createSettingsPopover({
     typeof HTMLElement !== 'undefined' &&
     Object.hasOwn(HTMLElement.prototype, 'popover') &&
     typeof document.createElement('div').showPopover === 'function';
+  const supportsPositionArea =
+    supportsNativePopover &&
+    typeof CSS !== 'undefined' &&
+    typeof CSS.supports === 'function' &&
+    CSS.supports('position-area: block-end');
+  const needsPopoverPositionFallback = supportsNativePopover && !supportsPositionArea;
   const supportsInvokerCommands =
     supportsNativePopover &&
     typeof HTMLButtonElement !== 'undefined' &&
@@ -2360,7 +2376,7 @@ export function createSettingsPopover({
   trigger.setAttribute('aria-expanded', 'false');
   trigger.setAttribute('aria-controls', `${uid}-dialog`);
   trigger.setAttribute('aria-label', 'Atelier Settings');
-  if (supportsNativePopover) {
+  if (supportsPositionArea) {
     trigger.style.setProperty('anchor-name', anchorName);
   }
   if (supportsInvokerCommands) {
@@ -2381,7 +2397,9 @@ export function createSettingsPopover({
   popover.dataset.open = 'false';
   if (supportsNativePopover) {
     popover.setAttribute('popover', 'auto');
-    popover.style.setProperty('position-anchor', anchorName);
+    if (supportsPositionArea) {
+      popover.style.setProperty('position-anchor', anchorName);
+    }
   }
 
   // Header brand lockup
@@ -2396,7 +2414,8 @@ export function createSettingsPopover({
   brand.appendChild(title);
   const meta = document.createElement('span');
   meta.className = 'at-popover-meta';
-  meta.textContent = 'v0.4.0';
+  const rawVersion = typeof version === 'string' && version.trim().length > 0 ? version.trim() : '0.4.0';
+  meta.textContent = rawVersion.startsWith('v') ? rawVersion : `v${rawVersion}`;
   header.appendChild(brand);
   header.appendChild(meta);
   popover.appendChild(header);
@@ -2525,6 +2544,37 @@ export function createSettingsPopover({
   opacityRow.appendChild(opacityLabel);
   opacityRow.appendChild(opacityControl);
 
+  // Row 3: Still mode (freezes 3D backdrop as crisp 0% GPU static frame)
+  const stillRow = document.createElement('div');
+  stillRow.className = 'at-setting-row';
+  const stillLabel = document.createElement('span');
+  stillLabel.id = `${uid}-still-mode-label`;
+  stillLabel.className = 'at-setting-label';
+  stillLabel.textContent = 'Still mode';
+  const stillControl = document.createElement('div');
+  stillControl.className = 'at-setting-control';
+  const stillSwitch = document.createElement('button');
+  stillSwitch.type = 'button';
+  stillSwitch.className = 'at-switch';
+  stillSwitch.dataset.setting = 'reducedMotion';
+  stillSwitch.setAttribute('role', 'switch');
+  stillSwitch.setAttribute('aria-labelledby', stillLabel.id);
+  const stillSwitchThumb = document.createElement('span');
+  stillSwitchThumb.className = 'at-switch-thumb';
+  stillSwitchThumb.setAttribute('aria-hidden', 'true');
+  stillSwitch.appendChild(stillSwitchThumb);
+  stillSwitch.addEventListener('click', () => {
+    if (currentConfig.asciiScene === 'off') return;
+    const nextReduced = !currentConfig.reducedMotion;
+    if (sound && typeof sound.playToggle === 'function') {
+      sound.playToggle(nextReduced);
+    }
+    commitPatch({ reducedMotion: nextReduced });
+  });
+  stillControl.appendChild(stillSwitch);
+  stillRow.appendChild(stillLabel);
+  stillRow.appendChild(stillControl);
+
   // Row 3: Message boxes toggle
   const msgBoxesRow = document.createElement('div');
   msgBoxesRow.className = 'at-setting-row';
@@ -2646,37 +2696,88 @@ export function createSettingsPopover({
   spillRow.appendChild(spillLabel);
   spillRow.appendChild(spillControl);
 
-  // Row 7: Sound effects toggle
+  // Row 8: 3-way segmented Sound profile control (Off | Focused | Full)
   const soundRow = document.createElement('div');
-  soundRow.className = 'at-setting-row';
+  soundRow.className = 'at-setting-row at-setting-row-segmented';
   const soundLabel = document.createElement('span');
-  soundLabel.id = `${uid}-sound-effects-label`;
+  soundLabel.id = `${uid}-sound-label`;
   soundLabel.className = 'at-setting-label';
-  soundLabel.textContent = 'Sound effects';
+  soundLabel.textContent = 'Sound';
   const soundControl = document.createElement('div');
   soundControl.className = 'at-setting-control';
-  const soundSwitch = document.createElement('button');
-  soundSwitch.type = 'button';
-  soundSwitch.className = 'at-switch';
-  soundSwitch.dataset.setting = 'soundEffects';
-  soundSwitch.setAttribute('role', 'switch');
-  soundSwitch.setAttribute('aria-labelledby', soundLabel.id);
-  const soundSwitchThumb = document.createElement('span');
-  soundSwitchThumb.className = 'at-switch-thumb';
-  soundSwitchThumb.setAttribute('aria-hidden', 'true');
-  soundSwitch.appendChild(soundSwitchThumb);
-  soundSwitch.addEventListener('click', () => {
-    const nextEnabled = !currentConfig.soundEffects;
-    commitPatch({ soundEffects: nextEnabled });
-    if (nextEnabled && sound && typeof sound.playToggle === 'function') {
+  const soundGroup = document.createElement('div');
+  soundGroup.className = 'at-segmented';
+  soundGroup.setAttribute('role', 'radiogroup');
+  soundGroup.setAttribute('aria-label', 'Sound effects');
+  soundGroup.dataset.setting = 'soundMode';
+
+  const soundModeButtons = new Map();
+
+  function selectSoundMode(mode, { focusButton = false } = {}) {
+    let patch;
+    if (mode === 'off') {
+      patch = { soundEffects: false };
+    } else if (mode === 'focused') {
+      patch = { soundEffects: true, soundProfile: 'focused' };
+    } else {
+      patch = { soundEffects: true, soundProfile: 'full' };
+    }
+    commitPatch(patch);
+    if (mode !== 'off' && sound && typeof sound.playToggle === 'function') {
       sound.playToggle(true);
     }
+    if (focusButton) {
+      const targetBtn = soundModeButtons.get(mode);
+      if (targetBtn && typeof targetBtn.focus === 'function') {
+        targetBtn.focus();
+      }
+    }
+  }
+
+  for (const modeSpec of SOUND_MODES) {
+    const segBtn = document.createElement('button');
+    segBtn.type = 'button';
+    segBtn.className = 'at-segment-btn';
+    segBtn.setAttribute('role', 'radio');
+    segBtn.setAttribute('aria-checked', 'false');
+    segBtn.dataset.soundMode = modeSpec.id;
+    segBtn.tabIndex = -1;
+    segBtn.textContent = modeSpec.label;
+    segBtn.addEventListener('click', () => {
+      selectSoundMode(modeSpec.id);
+    });
+    soundModeButtons.set(modeSpec.id, segBtn);
+    soundGroup.appendChild(segBtn);
+  }
+
+  soundGroup.addEventListener('keydown', (event) => {
+    const keys = ['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp', 'Home', 'End'];
+    if (!keys.includes(event.key)) return;
+    event.preventDefault();
+    const order = SOUND_MODES.map((m) => m.id);
+    const activeBtn = event.target && typeof event.target.closest === 'function'
+      ? event.target.closest('[data-sound-mode]')
+      : null;
+    const currentMode = activeBtn ? activeBtn.dataset.soundMode : getActiveSoundMode();
+    const idx = Math.max(0, order.indexOf(currentMode));
+    let nextIdx = idx;
+    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
+      nextIdx = (idx + 1) % order.length;
+    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+      nextIdx = (idx - 1 + order.length) % order.length;
+    } else if (event.key === 'Home') {
+      nextIdx = 0;
+    } else if (event.key === 'End') {
+      nextIdx = order.length - 1;
+    }
+    selectSoundMode(order[nextIdx], { focusButton: true });
   });
-  soundControl.appendChild(soundSwitch);
+
+  soundControl.appendChild(soundGroup);
   soundRow.appendChild(soundLabel);
   soundRow.appendChild(soundControl);
 
-  // Row 8: Sound volume slider
+  // Row 9: Sound volume slider
   const soundVolRow = document.createElement('div');
   soundVolRow.className = 'at-setting-row';
   const soundVolLabel = document.createElement('label');
@@ -2708,14 +2809,78 @@ export function createSettingsPopover({
   soundVolRow.appendChild(soundVolLabel);
   soundVolRow.appendChild(soundVolControl);
 
+  // Row 10: Completion chime toggle (disabled when Sound is Off)
+  const chimeRow = document.createElement('div');
+  chimeRow.className = 'at-setting-row';
+  const chimeLabel = document.createElement('span');
+  chimeLabel.id = `${uid}-completion-chime-label`;
+  chimeLabel.className = 'at-setting-label';
+  chimeLabel.textContent = 'Completion chime';
+  const chimeControl = document.createElement('div');
+  chimeControl.className = 'at-setting-control';
+  const chimeSwitch = document.createElement('button');
+  chimeSwitch.type = 'button';
+  chimeSwitch.className = 'at-switch';
+  chimeSwitch.dataset.setting = 'completionChime';
+  chimeSwitch.setAttribute('role', 'switch');
+  chimeSwitch.setAttribute('aria-labelledby', chimeLabel.id);
+  const chimeSwitchThumb = document.createElement('span');
+  chimeSwitchThumb.className = 'at-switch-thumb';
+  chimeSwitchThumb.setAttribute('aria-hidden', 'true');
+  chimeSwitch.appendChild(chimeSwitchThumb);
+  chimeSwitch.addEventListener('click', () => {
+    if (!currentConfig.soundEffects) return;
+    const nextEnabled = !(currentConfig.completionChime !== false);
+    commitPatch({ completionChime: nextEnabled });
+    if (sound && typeof sound.playToggle === 'function') {
+      sound.playToggle(nextEnabled);
+    }
+  });
+  chimeControl.appendChild(chimeSwitch);
+  chimeRow.appendChild(chimeLabel);
+  chimeRow.appendChild(chimeControl);
+
+  // Row 11: Thinking pulse toggle
+  const pulseRow = document.createElement('div');
+  pulseRow.className = 'at-setting-row';
+  const pulseLabel = document.createElement('span');
+  pulseLabel.id = `${uid}-thinking-pulse-label`;
+  pulseLabel.className = 'at-setting-label';
+  pulseLabel.textContent = 'Thinking pulse';
+  const pulseControl = document.createElement('div');
+  pulseControl.className = 'at-setting-control';
+  const pulseSwitch = document.createElement('button');
+  pulseSwitch.type = 'button';
+  pulseSwitch.className = 'at-switch';
+  pulseSwitch.dataset.setting = 'thinkingPulse';
+  pulseSwitch.setAttribute('role', 'switch');
+  pulseSwitch.setAttribute('aria-labelledby', pulseLabel.id);
+  const pulseSwitchThumb = document.createElement('span');
+  pulseSwitchThumb.className = 'at-switch-thumb';
+  pulseSwitchThumb.setAttribute('aria-hidden', 'true');
+  pulseSwitch.appendChild(pulseSwitchThumb);
+  pulseSwitch.addEventListener('click', () => {
+    const nextEnabled = !(currentConfig.thinkingPulse !== false);
+    if (sound && typeof sound.playToggle === 'function') {
+      sound.playToggle(nextEnabled);
+    }
+    commitPatch({ thinkingPulse: nextEnabled });
+  });
+  pulseControl.appendChild(pulseSwitch);
+  pulseRow.appendChild(pulseLabel);
+  pulseRow.appendChild(pulseControl);
+
   settingList.appendChild(bgRow);
   settingList.appendChild(opacityRow);
+  settingList.appendChild(stillRow);
   settingList.appendChild(msgBoxesRow);
   settingList.appendChild(msgBoxOpacityRow);
   settingList.appendChild(effortRow);
   settingList.appendChild(spillRow);
   settingList.appendChild(soundRow);
   settingList.appendChild(soundVolRow);
+  settingList.appendChild(chimeRow);
+  settingList.appendChild(pulseRow);
   popover.appendChild(settingList);
 
   // Footer: Quiet 1-Click Uninstall & Restore with 2-step inline confirm
@@ -2759,12 +2924,57 @@ export function createSettingsPopover({
   confirmBox.appendChild(confirmText);
   confirmBox.appendChild(confirmActions);
 
+  const shortcutsHint = document.createElement('div');
+  shortcutsHint.className = 'at-popover-shortcuts';
+  shortcutsHint.textContent = 'Alt+Shift+A Settings · Alt+Shift+Z Hide';
+
   footer.appendChild(dangerBtn);
   footer.appendChild(confirmBox);
+  footer.appendChild(shortcutsHint);
   popover.appendChild(footer);
 
   root.appendChild(trigger);
   root.appendChild(popover);
+
+  function getActiveSoundMode() {
+    if (!currentConfig.soundEffects) return 'off';
+    return currentConfig.soundProfile === 'focused' ? 'focused' : 'full';
+  }
+
+  function positionFallbackPopover() {
+    if (!needsPopoverPositionFallback || destroyed) return;
+    if (typeof window === 'undefined' || typeof trigger.getBoundingClientRect !== 'function') return;
+    const rect = trigger.getBoundingClientRect();
+    const vw = window.innerWidth || (document.documentElement ? document.documentElement.clientWidth : 1024);
+    const vh = window.innerHeight || (document.documentElement ? document.documentElement.clientHeight : 768);
+    const margin = 12;
+    const gap = 8;
+
+    const popW = popover.offsetWidth || Math.min(304, Math.max(200, vw - margin * 2));
+    const popH = popover.offsetHeight || 0;
+
+    let right = vw - rect.right;
+    const maxRight = Math.max(margin, vw - popW - margin);
+    right = Math.min(Math.max(margin, right), maxRight);
+
+    let top = rect.bottom + gap;
+    let openUpward = false;
+    const spaceBelow = vh - rect.bottom - gap - margin;
+    const spaceAbove = rect.top - gap - margin;
+    if (popH > 0 && spaceBelow < popH && spaceAbove > spaceBelow) {
+      top = Math.max(margin, rect.top - gap - popH);
+      openUpward = true;
+    } else {
+      top = Math.min(Math.max(margin, top), Math.max(margin, vh - Math.max(popH, 120) - margin));
+    }
+
+    popover.dataset.positionFallback = 'true';
+    popover.style.top = `${Math.round(top)}px`;
+    popover.style.right = `${Math.round(right)}px`;
+    popover.style.left = 'auto';
+    popover.style.bottom = 'auto';
+    popover.style.transformOrigin = openUpward ? 'bottom right' : 'top right';
+  }
 
   function renderAllThumbs(timeSec) {
     const nextDpr = getTargetThumbDpr();
@@ -2789,14 +2999,18 @@ export function createSettingsPopover({
       window.cancelAnimationFrame(rafId);
     }
     rafId = 0;
+    skipNextRafPaint = false;
   }
 
   function tickThumbs(now) {
     rafId = 0;
-    if (destroyed || !isOpen || isMotionReduced() || document.hidden) {
+    if (destroyed || !popoverOpen || isMotionReduced() || document.hidden) {
       return;
     }
-    if (now - lastThumbPaintAt >= THUMB_FRAME_MS) {
+    if (skipNextRafPaint) {
+      skipNextRafPaint = false;
+      lastThumbPaintAt = now;
+    } else if (!lastThumbPaintAt || now - lastThumbPaintAt >= THUMB_FRAME_MS) {
       const dt = lastThumbPaintAt ? Math.min(0.15, (now - lastThumbPaintAt) / 1000) : 0.083;
       simTime += dt;
       lastThumbPaintAt = now;
@@ -2808,12 +3022,18 @@ export function createSettingsPopover({
   }
 
   function syncThumbLoop() {
-    if (!thumbsInitialized || isOpen || getTargetThumbDpr() !== activeThumbDpr) {
+    if (destroyed || !popoverOpen) {
+      stopThumbLoop();
+      return;
+    }
+
+    const dprChanged = getTargetThumbDpr() !== activeThumbDpr;
+    const needsSyncPaint = !thumbsInitialized || dprChanged;
+    if (needsSyncPaint) {
       renderAllThumbs(simTime);
     }
+
     if (
-      isOpen &&
-      !destroyed &&
       !isMotionReduced() &&
       !document.hidden &&
       typeof window !== 'undefined' &&
@@ -2821,6 +3041,7 @@ export function createSettingsPopover({
     ) {
       if (!rafId) {
         lastThumbPaintAt = 0;
+        skipNextRafPaint = needsSyncPaint;
         rafId = window.requestAnimationFrame(tickThumbs);
       }
     } else {
@@ -2855,6 +3076,12 @@ export function createSettingsPopover({
     opacityRow.classList.toggle('is-disabled', !bgEnabled);
     opacityValue.textContent = formatPercent(currentConfig.asciiOpacity);
 
+    const stillEnabled = Boolean(currentConfig.reducedMotion);
+    stillSwitch.classList.toggle('is-on', stillEnabled);
+    stillSwitch.setAttribute('aria-checked', stillEnabled ? 'true' : 'false');
+    stillSwitch.disabled = !bgEnabled;
+    stillRow.classList.toggle('is-disabled', !bgEnabled);
+
     const msgBoxesEnabled = Boolean(currentConfig.messageBoxes);
     msgBoxesSwitch.classList.toggle('is-on', msgBoxesEnabled);
     msgBoxesSwitch.setAttribute('aria-checked', msgBoxesEnabled ? 'true' : 'false');
@@ -2876,14 +3103,29 @@ export function createSettingsPopover({
     spillValue.textContent = formatPercent(currentConfig.effortSpill);
 
     const soundEnabled = Boolean(currentConfig.soundEffects);
-    soundSwitch.classList.toggle('is-on', soundEnabled);
-    soundSwitch.setAttribute('aria-checked', soundEnabled ? 'true' : 'false');
+    const activeSoundMode = getActiveSoundMode();
+    for (const [modeId, btn] of soundModeButtons) {
+      const checked = modeId === activeSoundMode;
+      btn.classList.toggle('is-active', checked);
+      btn.setAttribute('aria-checked', checked ? 'true' : 'false');
+      btn.tabIndex = checked ? 0 : -1;
+    }
 
     const soundVolPct = Math.round(currentConfig.soundVolume * 100);
     syncRangeTrack(soundVolRange, soundVolPct);
     soundVolRange.disabled = !soundEnabled;
     soundVolRow.classList.toggle('is-disabled', !soundEnabled);
     soundVolValue.textContent = formatPercent(currentConfig.soundVolume);
+
+    const chimeEnabled = currentConfig.completionChime !== false;
+    chimeSwitch.classList.toggle('is-on', chimeEnabled);
+    chimeSwitch.setAttribute('aria-checked', chimeEnabled ? 'true' : 'false');
+    chimeSwitch.disabled = !soundEnabled;
+    chimeRow.classList.toggle('is-disabled', !soundEnabled);
+
+    const pulseEnabled = currentConfig.thinkingPulse !== false;
+    pulseSwitch.classList.toggle('is-on', pulseEnabled);
+    pulseSwitch.setAttribute('aria-checked', pulseEnabled ? 'true' : 'false');
 
     syncThumbLoop();
   }
@@ -2898,19 +3140,22 @@ export function createSettingsPopover({
   }
 
   function syncOpenState(nextOpen) {
-    const prevOpen = isOpen;
-    isOpen = Boolean(nextOpen);
-    popover.classList.toggle('is-open', isOpen);
-    popover.dataset.open = isOpen ? 'true' : 'false';
-    popover.setAttribute('aria-hidden', isOpen ? 'false' : 'true');
-    trigger.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
-    if (!isOpen) {
+    const prevOpen = popoverOpen;
+    popoverOpen = Boolean(nextOpen);
+    popover.classList.toggle('is-open', popoverOpen);
+    popover.dataset.open = popoverOpen ? 'true' : 'false';
+    popover.setAttribute('aria-hidden', popoverOpen ? 'false' : 'true');
+    trigger.setAttribute('aria-expanded', popoverOpen ? 'true' : 'false');
+    if (popoverOpen && needsPopoverPositionFallback) {
+      positionFallbackPopover();
+    }
+    if (!popoverOpen) {
       resetConfirm();
     }
-    if (prevOpen !== isOpen && sound) {
-      if (isOpen && typeof sound.playOpen === 'function') {
+    if (prevOpen !== popoverOpen && sound) {
+      if (popoverOpen && typeof sound.playOpen === 'function') {
         sound.playOpen();
-      } else if (!isOpen && typeof sound.playClose === 'function') {
+      } else if (!popoverOpen && typeof sound.playClose === 'function') {
         sound.playClose();
       }
     }
@@ -2924,6 +3169,9 @@ export function createSettingsPopover({
       try {
         const currentlyOpen = popover.matches(':popover-open');
         if (wantOpen && !currentlyOpen) {
+          if (needsPopoverPositionFallback) {
+            positionFallbackPopover();
+          }
           popover.showPopover();
         } else if (!wantOpen && currentlyOpen) {
           popover.hidePopover();
@@ -2935,26 +3183,38 @@ export function createSettingsPopover({
     syncOpenState(wantOpen);
   }
 
+  function handlePopoverBeforeToggle(event) {
+    if (destroyed) return;
+    if (needsPopoverPositionFallback && event && event.newState === 'open') {
+      positionFallbackPopover();
+    }
+  }
+
   function handlePopoverToggle(event) {
     if (destroyed) return;
     const nextOpen = event && event.newState === 'open';
     syncOpenState(nextOpen);
   }
 
+  function handleViewportResize() {
+    if (destroyed || !popoverOpen) return;
+    positionFallbackPopover();
+  }
+
   function handleTriggerClick() {
     if (supportsInvokerCommands) return;
-    setOpen(!isOpen);
+    setOpen(!popoverOpen);
   }
 
   function handleDocumentPointerDown(event) {
-    if (supportsNativePopover || !isOpen || destroyed) return;
+    if (supportsNativePopover || !popoverOpen || destroyed) return;
     if (!root.contains(event.target)) {
       setOpen(false);
     }
   }
 
   function handleDocumentKeydown(event) {
-    if (supportsNativePopover || !isOpen || destroyed) return;
+    if (supportsNativePopover || !popoverOpen || destroyed) return;
     if (event.key === 'Escape') {
       event.preventDefault();
       setOpen(false);
@@ -3000,6 +3260,12 @@ export function createSettingsPopover({
     trigger.addEventListener('click', handleTriggerClick);
   }
   if (supportsNativePopover) {
+    if (needsPopoverPositionFallback) {
+      popover.addEventListener('beforetoggle', handlePopoverBeforeToggle);
+      if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+        window.addEventListener('resize', handleViewportResize, { passive: true });
+      }
+    }
     popover.addEventListener('toggle', handlePopoverToggle);
   }
   dangerBtn.addEventListener('click', handleRequestUninstall);
@@ -3029,6 +3295,16 @@ export function createSettingsPopover({
     close() {
       setOpen(false);
     },
+    toggle() {
+      const currentlyOpen =
+        supportsNativePopover && popover.isConnected
+          ? popover.matches(':popover-open')
+          : popoverOpen;
+      setOpen(!currentlyOpen);
+    },
+    isOpen() {
+      return popoverOpen;
+    },
     destroy() {
       if (destroyed) return;
       destroyed = true;
@@ -3039,6 +3315,12 @@ export function createSettingsPopover({
             popover.hidePopover();
           }
         } catch {}
+        if (needsPopoverPositionFallback) {
+          popover.removeEventListener('beforetoggle', handlePopoverBeforeToggle);
+          if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+            window.removeEventListener('resize', handleViewportResize);
+          }
+        }
         popover.removeEventListener('toggle', handlePopoverToggle);
       } else {
         document.removeEventListener('pointerdown', handleDocumentPointerDown);

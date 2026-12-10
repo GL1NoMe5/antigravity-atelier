@@ -18,44 +18,50 @@ Visual language, token architecture, and DOM/CSS contracts for **Antigravity Ate
 
 | Attribute | Values | Purpose |
 | --- | --- | --- |
-| `data-ag-atelier` | `"1"` | Master switch; removing reverts all Atelier CSS immediately |
-| `data-ag-scene` | `"milkyway"` (default) \| `"underwater"` \| `"beach"` \| `"off"` | Drives both the WebGL2 ASCII canvas and all UI color tokens (`beach` activates soft daylight light mode) |
+| `data-ag-atelier` | `"1"` | Master switch; removing reverts all Atelier CSS immediately (also temporarily cleared while Zen hide is active) |
+| `data-ag-scene` | `"milkyway"` (default) \| `"underwater"` \| `"beach"` \| `"dragon"` \| `"off"` | Drives both the WebGL2 ASCII canvas and all UI color tokens (`beach` and `dragon` activate soft daylight light modes) |
+| `data-ag-platform` | `"windows"` \| `"macos"` \| `"linux"` | Applies platform-specific chrome positioning refinements (e.g. macOS traffic-light clearance) |
 | `data-ag-effort-enabled` | `"1"` \| `"0"` | Toggles the elemental Effort Slider vs native host effort buttons |
-| `data-ag-reduced-motion` | `"1"` (optional) | Mirrors `prefers-reduced-motion: reduce` from user configuration |
+| `data-ag-effort` | `"low"` \| `"medium"` \| `"high"` \| `"xhigh"` | Mirrors the active reasoning effort stop for composer Thinking Pulse tinting |
+| `data-ag-message-boxes` | `"1"` \| `"0"` | Enables translucent liquid-glass message boxes (`--at-msg-box-opacity` controls density `0..1`) |
+| `data-ag-reduced-motion` | `"1"` (optional) | Mirrors **Still mode** / `prefers-reduced-motion: reduce` from user configuration |
+| `data-ag-agent-busy` | `"1"` (optional) | Pure-DOM signal when the agent is actively generating and `thinkingPulse` is enabled |
+| `data-ag-zen` | `"1"` (optional) | Active during instant `Alt+Shift+Z` Zen / Screenshare hide (0% GPU/audio, config preserved) |
 
 ---
 
 ## 3. Scene-Driven Token Sets (`src/styles/tokens.css`)
 
-All custom properties are scoped strictly under `[data-ag-atelier="1"]` and keyed by `[data-ag-scene="..."]`. All text pairings satisfy WCAG AA (>= 4.5:1) contrast across all four scenes.
+All custom properties are scoped strictly under `[data-ag-atelier="1"]` and keyed by `[data-ag-scene="..."]`. All text pairings satisfy WCAG AA (>= 4.5:1) contrast across all five scenes.
 
-| Token | `milkyway` (default) | `underwater` | `beach` (light) | `off` (neutral) |
-| --- | --- | --- | --- | --- |
-| `--at-sidebar-solid` | `#0A0B13` | `#071116` | `#EAF0F1` | `#0E0E11` |
-| `--at-canvas` | `#0D0F18` | `#09151C` | `#9ECDE0` | `#121216` |
-| `--at-card` | `#141724` | `#0F2029` | `#F3F1EB` | `#19191E` |
-| `--at-raised` | `#1D2132` | `#172D38` | `rgba(245,243,237,0.90)` | `#232329` |
-| `--at-code-bg` | `rgba(8,10,18,0.90)` | `rgba(6,15,21,0.91)` | `rgba(233,239,241,0.94)` | `#0E0E12` |
-| `--at-border` | `rgba(226,232,255,0.095)` | `rgba(206,246,250,0.095)` | `rgba(16,58,84,0.125)` | `rgba(244,244,250,0.085)` |
-| `--at-border-strong` | `rgba(226,232,255,0.165)` | `rgba(206,246,250,0.175)` | `rgba(16,58,84,0.205)` | `rgba(244,244,250,0.155)` |
-| `--at-text` | `#F4F6FC` | `#EFF8FA` | `#102A3C` | `#F4F4F7` |
-| `--at-text-2` | `#C6CDE3` | `#B8D6DE` | `#2C4C62` | `#C2C4CE` |
-| `--at-muted` | `#939CBA` | `#85ABB6` | `#38556A` | `#9193A0` |
-| `--at-accent` | `#A494F6` | `#45D5CC` | `#087292` | `#E6E8F0` |
-| `--at-accent-2` | `#7E6CE0` | `#24A8A2` | `#065D78` | `#BFC3D2` |
-| `--at-accent-fg` | `#0D0B18` | `#051618` | `#FAF8F3` | `#101014` |
-| `--at-diff-add` | `#5DD19E` | `#50D8A0` | `#086442` | `#5AC890` |
-| `--at-diff-del` | `#F07385` | `#F2787B` | `#A72636` | `#EB6E76` |
-| `--at-effort-low` | `#A2E2FF` | `#A8EAFF` | `#066296` | `#AAE1F8` |
-| `--at-effort-med` | `#6ADBD6` | `#45D5CC` | `#056C70` | `#75D5CD` |
-| `--at-effort-high` | `#F3A982` | `#F7A987` | `#A54310` | `#EDA17B` |
-| `--at-effort-xhigh` | `#C9BAFC` | `#C3ADFC` | `#5432C2` | `#CCBCF7` |
+| Token | `milkyway` (default) | `underwater` | `beach` (light) | `dragon` (light) | `off` (neutral) |
+| --- | --- | --- | --- | --- | --- |
+| `--at-sidebar-solid` | `#0A0B13` | `#071116` | `#EAF0F1` | `#E6F1ED` | `#0E0E11` |
+| `--at-canvas` | `#0D0F18` | `#09151C` | `#9ECDE0` | `#B8CEC8` | `#121216` |
+| `--at-card` | `#141724` | `#0F2029` | `#F3F1EB` | `#EFF5F2` | `#19191E` |
+| `--at-raised` | `#1D2132` | `#172D38` | `rgba(245,243,237,0.90)` | `rgba(242,248,245,0.90)` | `#232329` |
+| `--at-code-bg` | `rgba(8,10,18,0.90)` | `rgba(6,15,21,0.91)` | `rgba(233,239,241,0.94)` | `rgba(227,238,234,0.94)` | `#0E0E12` |
+| `--at-border` | `rgba(226,232,255,0.095)` | `rgba(206,246,250,0.095)` | `rgba(16,58,84,0.125)` | `rgba(12,56,44,0.125)` | `rgba(244,244,250,0.085)` |
+| `--at-border-strong` | `rgba(226,232,255,0.165)` | `rgba(206,246,250,0.175)` | `rgba(16,58,84,0.205)` | `rgba(12,56,44,0.21)` | `rgba(244,244,250,0.155)` |
+| `--at-text` | `#F4F6FC` | `#EFF8FA` | `#081722` | `#091E19` | `#F4F4F7` |
+| `--at-text-2` | `#C6CDE3` | `#B8D6DE` | `#152E42` | `#16362E` | `#C2C4CE` |
+| `--at-muted` | `#939CBA` | `#85ABB6` | `#24435A` | `#2B5248` | `#9193A0` |
+| `--at-accent` | `#A494F6` | `#45D5CC` | `#066080` | `#0A7855` | `#E6E8F0` |
+| `--at-accent-2` | `#7E6CE0` | `#24A8A2` | `#044D68` | `#075E42` | `#BFC3D2` |
+| `--at-accent-fg` | `#0D0B18` | `#051618` | `#FAF8F3` | `#F5FAF8` | `#101014` |
+| `--at-diff-add` | `#5DD19E` | `#50D8A0` | `#086442` | `#086644` | `#5AC890` |
+| `--at-diff-del` | `#F07385` | `#F2787B` | `#A72636` | `#A62638` | `#EB6E76` |
+| `--at-effort-low` | `#A2E2FF` | `#A8EAFF` | `#066296` | `#056191` | `#AAE1F8` |
+| `--at-effort-med` | `#6ADBD6` | `#45D5CC` | `#056C70` | `#076D52` | `#75D5CD` |
+| `--at-effort-high` | `#F3A982` | `#F7A987` | `#A54310` | `#A34210` | `#EDA17B` |
+| `--at-effort-xhigh` | `#C9BAFC` | `#C3ADFC` | `#5432C2` | `#5232BE` | `#CCBCF7` |
 
 ### Scene Canvas Palette Harmony (`src/effects/ascii-canvas.mjs`)
 - **`milkyway`:** Night sky `#0C0E18`, galactic core `#E8C99B` / `#C4B5FD` / `#818CF8`, nebula hues `#7C6AF2` / `#C084FC` / `#38BDF8`, crescent moon and alpine horizon with lake reflection.
 - **`underwater`:** Pelagic teal `#09151C`, caustic sun shafts `#67E8F9` / `#A5F3FC`, coral arch, manta silhouette, swaying kelp, jellyfish, and golden fish over seabed sand.
 - **`beach`:** Bright coastal zenith sky, warm midday sun and clouds, turquoise lagoon with white sailboat, lush tropical island, gentle surf, golden shoreline sand, and palms.
-- **`off`:** Pure `--at-canvas` `#121216` with the WebGL2 renderer paused at `0 FPS`.
+- **`dragon`:** Misty celadon daylight `#B8CEC8`, porcelain-jade glass `#EFF5F2`, imperial jade accent `#0A7855`, pine-ink typography `#091E19`, terraced mountain village, and drifting celestial dragon silhouette.
+- **`off`:** Pure `--at-canvas` `#121216` with the WebGL2 renderer paused at `0 FPS` and all `--at-glass-filter*` / `--at-msg-box-filter*` tokens set to `none` for zero backdrop-blur passes.
 
 ---
 
@@ -88,8 +94,9 @@ Pure browser-ready ESM with zero `innerHTML`:
 - Active `.at-nav-item.is-active`: subtle elevated tint + crisp `2px` left `var(--at-accent)` indicator.
 - `.at-sidebar-footer` (`36px`): status dot + `Local`.
 
-### B. Composer (`[data-testid="agent-input-box"]`)
+### B. Composer (`[data-testid="agent-input-box"]`) & Thinking Pulse
 - Architectural translucent card (`border-radius: 10px`), focused rim highlight, placeholder `Ask anything or assign a task...`.
+- **Thinking Pulse:** When `html[data-ag-atelier="1"][data-ag-agent-busy="1"]:not([data-ag-reduced-motion="1"]):not([data-ag-zen="1"])` is active, `.surface-composer` / `.at-composer` displays a whisper-thin breathing specular rim (`@keyframes at-thinking-breathe`) subtly tinted by `data-ag-effort` (`low`, `medium`, `high`, `xhigh`).
 - `[data-testid="composer-footer"]`:
   - Left: `[data-testid="model-selector-trigger"]` displaying model name, `·` separator, effort badge (`Low` / `Medium` / `High` / `Extra High`) colored by `--at-effort-*`, and `chevron-down`.
   - Right: `.at-send-btn` crisp `28x28px` square action button (`var(--at-accent)` fill, `var(--at-accent-fg)` arrow icon).
@@ -104,23 +111,32 @@ Pure browser-ready ESM with zero `innerHTML`:
   - `.at-effort-slider[role="slider"][tabindex="0"][data-dragging]`: `0%–100%` track geometry, `2–4` dynamic stops strictly matching real enabled native effort buttons.
 
 ### D. Settings Popover (`src/ui/settings-popover.mjs`)
-- Compact `296px` macOS-style floating popover triggered by `Settings` (`aria-label="Atelier Settings"`).
+- Compact `304px` macOS-style floating popover triggered by `Settings` (`aria-label="Atelier Settings"`) or `Alt+Shift+A`, with native Popover API + CSS Anchor Positioning and a viewport-clamped JS bounding-rect fallback when `position-area` is unavailable.
 - **Scene Picker (`Scene & Palette`):**
-  - Active scene readout (`Milky Way`, `Underwater`, `Beach`, `Off`).
-  - 3-column strip of live mini-thumbnail cards (`Underwater`, `Beach`, `Milky Way`) using cached offscreen static layers plus lightweight animated accents.
+  - Active scene readout (`Milky Way`, `Underwater`, `Beach`, `Jade Dragon`, `Off`).
+  - 4-card grid of live mini-thumbnail previews (`Underwater`, `Beach`, `Milky Way`, `Jade Dragon`) lazily initialized on first open (zero mount paint, zero synchronous repaints during slider drags).
 - **Control Rows (`.at-setting-row`):**
-  - `Live background` (switch)
-  - `Background opacity` (range + `%` readout)
-  - `Effort effects` (switch)
-  - `Effect intensity` (range + `%` readout)
+  - `Background` (switch) & `Opacity` (range + `%` readout)
+  - **`Still mode`** (`reducedMotion` switch — freezes 3D backdrop at 0% GPU)
+  - `Message boxes` (switch) & `Box opacity` (range + `%` readout)
+  - `Effort slider` (switch) & `Atmosphere` (range + `%` readout)
+  - **`Sound`** 3-way segmented radio pill (`Off` | `Focused` | `Full`): `Focused` keeps Effort cues, send, scene switch, and completion/approval chimes while suppressing UI click chatter
+  - `Sound volume` (range + `%` readout)
+  - **`Completion chime`** (switch — plays completion & approval chimes even when `document.hidden === true`)
+  - **`Thinking pulse`** (switch — controls composer breathing rim while the agent is busy)
 - **Footer (`.at-popover-footer`):**
-  - Ghost danger button `Uninstall & restore stock` -> inline confirmation `Restore stock Antigravity UI?` with `Yes, restore` and `Cancel`.
+  - Compact shortcut hint (`Alt+Shift+A Settings · Alt+Shift+Z Hide`) and ghost danger button `Uninstall & restore stock` -> inline confirmation `Restore stock Antigravity UI?` with `Yes, restore` and `Cancel`.
+
+### E. Keyboard Shortcuts, Zen Mode & Read-Only Diagnostics
+- **`Alt+Shift+A`**: Toggles the Atelier Settings popover (layout-independent via `KeyboardEvent.code === 'KeyA'`).
+- **`Alt+Shift+Z`**: Toggles **Zen / Screenshare Hide** (`window.__agAtelier.toggleZen()`), temporarily restoring stock visuals, pausing WebGL2 (`setPaused(true)`) and audio, and showing a brief `.at-zen-toast` status notification without altering saved configuration.
+- **Read-Only Diagnostics**: `window.__agAtelier.diagnose()` reports active scene, sound profile/decoded clip count, WebGL2 renderer status, and matched vs missed `HOST_SELECTORS`. Accessible via CLI (`npm run doctor` / `node src/cli/install.mjs --doctor`) and Setup Wizard (`GET /api/doctor`).
 
 ---
 
-## 7. Performance & Motion Grammar (`src/styles/motion.css`, `src/runtime/bundle-builder.mjs`)
+## 7. Performance & Motion Grammar (`src/styles/motion.css`, `src/runtime/bundle-builder.mjs`, `src/runtime/injector.mjs`)
 
 - **Motion Tokens:** `--at-ease: cubic-bezier(0.22, 1, 0.36, 1)`, `--at-ease-snap: cubic-bezier(0.16, 1, 0.3, 1)`, `--at-dur-fast: 150ms`, `--at-dur-med: 220ms`, `--at-dur-mode: 320ms`.
-- **Compositor Hygiene:** Transitions animate non-layout properties only (`transform`, `opacity`, `color`, `background-color`, `border-color`), `.at-code-card` nested inside `.at-msg-assistant` avoids redundant nested `backdrop-filter`, CSS containment isolates cards and canvases, and `will-change: transform` is applied only during active interaction.
-- **Runtime Hygiene:** `buildInjectBundle()` compacts injected CSS via `compactCss()`, ignores Atelier-owned DOM mutations in `MutationObserver`, coalesces model-panel mutations at `40ms` and routine background churn at `140ms`, and short-circuits redundant attribute writes.
-- **Reduced Motion:** Strict `@media (prefers-reduced-motion: reduce)` and `[data-ag-reduced-motion="1"]` instant fallbacks pause all canvas loops at `0 FPS`.
+- **Compositor Hygiene:** Transitions animate non-layout properties only (`transform`, `opacity`, `color`, `background-color`, `border-color`), `.at-code-card` nested inside `.at-msg-assistant` avoids redundant nested `backdrop-filter`, `Off` disables all backdrop-blur passes, CSS containment isolates cards and canvases, and `will-change: transform` is applied only during active interaction.
+- **Runtime & Daemon Hygiene:** `createBundleTemplate({ rootDir })` precompiles CSS, JS modules, and the offline Opus sound bank once per daemon startup (`render(config)` splices updated config in `<1 ms` on live slider drags), `compactCss()` shrinks injected styles, `MutationObserver` ignores Atelier-owned nodes and coalesces updates (`40ms` panel / `140ms` routine), unfocused WebGL2 throttles to `3 FPS` (`BLURRED_FPS`), and watcher logs rotate automatically at `256 KB` (keeping the last `64 KB`).
+- **Reduced Motion & Still Mode:** Strict `@media (prefers-reduced-motion: reduce)` and `[data-ag-reduced-motion="1"]` instant fallbacks pause all canvas loops and Thinking Pulse animations at `0 FPS`.

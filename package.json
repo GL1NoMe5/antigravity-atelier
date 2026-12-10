@@ -14,6 +14,7 @@
     "stop:atelier": "node src/cli/start.mjs --stop",
     "inject": "node src/runtime/injector.mjs",
     "watch": "node src/runtime/injector.mjs --watch",
+    "doctor": "node src/cli/install.mjs --doctor",
     "remove": "node src/cli/remove.mjs",
     "test": "node --test test/*.test.mjs"
   }

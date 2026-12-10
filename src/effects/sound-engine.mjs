@@ -80,6 +80,8 @@ export const NOOP_SOUND_ENGINE = Object.freeze({
   unlock() {},
   setEnabled() {},
   setVolume() {},
+  setProfile() {},
+  setCompletionChime() {},
   setReducedMotion() {},
   playTap() {},
   playOpen() {},
@@ -90,9 +92,19 @@ export const NOOP_SOUND_ENGINE = Object.freeze({
   playSliderTick() {},
   playEffortStep() {},
   playEffortScrub() {},
+  playTaskComplete() {},
+  playApprovalNeeded() {},
   setCosmosStream() {},
   getStats() {
-    return { ready: false, decodedCount: 0, cosmosStreaming: false, enabled: false, volume: 0 };
+    return {
+      ready: false,
+      decodedCount: 0,
+      cosmosStreaming: false,
+      enabled: false,
+      volume: 0,
+      profile: 'full',
+      completionChime: false
+    };
   },
   destroy() {}
 });
@@ -103,6 +115,8 @@ export const NOOP_SOUND_ENGINE = Object.freeze({
  *   bankBase64?: Record<string, string>,
  *   enabled?: boolean,
  *   volume?: number,
+ *   profile?: 'focused' | 'full',
+ *   completionChime?: boolean,
  *   reducedMotion?: boolean
  * }} [options]
  */
@@ -113,6 +127,8 @@ export function createSoundEngine(options = {}) {
 
   let enabled = options.enabled !== false;
   let volume = clamp(typeof options.volume === 'number' ? options.volume : 0.65, 0, 1);
+  let profile = options.profile === 'focused' ? 'focused' : 'full';
+  let completionChime = options.completionChime !== false;
   let reducedMotion = Boolean(options.reducedMotion);
   let destroyed = false;
 
@@ -128,6 +144,8 @@ export function createSoundEngine(options = {}) {
   let lastTickAt = 0;
   let lastScrubAt = 0;
   let lastSendAt = 0;
+  let lastTaskCompleteAt = 0;
+  let lastApprovalAt = 0;
 
   // Dual-voice overlap crossfade state for the seamless Crystalline Cosmic Stream
   let cosmosDesired = false;
@@ -251,21 +269,42 @@ export function createSoundEngine(options = {}) {
     const audioCtx = ensureContext();
     if (!audioCtx || !masterGain) return;
 
+    let src = null;
+    let gNode = null;
+    let filter = null;
+    let panner = null;
+    let shot = null;
+
+    const cleanupNodes = () => {
+      if (src) {
+        try { src.disconnect(); } catch {}
+      }
+      if (filter) {
+        try { filter.disconnect(); } catch {}
+      }
+      if (panner) {
+        try { panner.disconnect(); } catch {}
+      }
+      if (gNode) {
+        try { gNode.disconnect(); } catch {}
+      }
+    };
+
     try {
       const now = audioCtx.currentTime;
-      const src = audioCtx.createBufferSource();
+      src = audioCtx.createBufferSource();
       src.buffer = buffer;
 
       const rate = clamp(typeof opts.rate === 'number' ? opts.rate : 1.0, 0.5, 2.0);
       src.playbackRate.setValueAtTime(rate, now);
 
-      const gNode = audioCtx.createGain();
+      gNode = audioCtx.createGain();
       const peakGain = clamp(typeof opts.gain === 'number' ? opts.gain : 0.7, 0.01, 1.5);
       gNode.gain.setValueAtTime(peakGain, now);
 
       let lastNode = src;
       if (typeof opts.lowpassHz === 'number' && opts.lowpassHz > 200 && typeof audioCtx.createBiquadFilter === 'function') {
-        const filter = audioCtx.createBiquadFilter();
+        filter = audioCtx.createBiquadFilter();
         filter.type = 'lowpass';
         filter.frequency.setValueAtTime(opts.lowpassHz, now);
         filter.Q.setValueAtTime(0.65, now);
@@ -274,7 +313,7 @@ export function createSoundEngine(options = {}) {
       }
 
       if (typeof opts.pan === 'number' && Math.abs(opts.pan) > 0.01 && typeof audioCtx.createStereoPanner === 'function') {
-        const panner = audioCtx.createStereoPanner();
+        panner = audioCtx.createStereoPanner();
         panner.pan.setValueAtTime(clamp(opts.pan, -1, 1), now);
         lastNode.connect(panner);
         lastNode = panner;
@@ -283,11 +322,11 @@ export function createSoundEngine(options = {}) {
       lastNode.connect(gNode);
       gNode.connect(masterGain);
 
-      activeOneShots.add(src);
+      shot = { src, cleanup: cleanupNodes };
+      activeOneShots.add(shot);
       src.onended = () => {
-        activeOneShots.delete(src);
-        try { src.disconnect(); } catch {}
-        try { gNode.disconnect(); } catch {}
+        activeOneShots.delete(shot);
+        cleanupNodes();
       };
 
       const delay = Math.max(0, opts.delay || 0);
@@ -297,19 +336,25 @@ export function createSoundEngine(options = {}) {
       } else {
         src.start(now + delay, offset);
       }
-    } catch {}
+    } catch {
+      if (shot) activeOneShots.delete(shot);
+      cleanupNodes();
+    }
   }
 
   function playClip(id, opts = {}) {
     if (destroyed || !enabled || volume <= 0.001) return;
-    if (typeof document !== 'undefined' && document.hidden) return;
+    if (opts.requireCompletionChime && !completionChime) return;
+    if (!opts.allowHidden && typeof document !== 'undefined' && document.hidden) return;
     const cached = decodedBuffers.get(id);
     if (cached) {
       playBufferNow(cached, opts);
       return;
     }
     void loadBuffer(id).then((buf) => {
-      if (buf && !destroyed && enabled) {
+      if (buf && !destroyed && enabled && volume > 0.001) {
+        if (opts.requireCompletionChime && !completionChime) return;
+        if (!opts.allowHidden && typeof document !== 'undefined' && document.hidden) return;
         playBufferNow(buf, opts);
       }
     });
@@ -520,11 +565,22 @@ export function createSoundEngine(options = {}) {
       }
     },
 
+    setProfile(nextProfile) {
+      if (nextProfile === 'focused' || nextProfile === 'full') {
+        profile = nextProfile;
+      }
+    },
+
+    setCompletionChime(nextEnabled) {
+      completionChime = Boolean(nextEnabled);
+    },
+
     setReducedMotion(nextReduced) {
       reducedMotion = Boolean(nextReduced);
     },
 
     playTap() {
+      if (profile !== 'full') return;
       const nowMs = Date.now();
       if (nowMs - lastTapAt < 45) return;
       lastTapAt = nowMs;
@@ -533,14 +589,17 @@ export function createSoundEngine(options = {}) {
     },
 
     playOpen() {
+      if (profile !== 'full') return;
       playClip('astral-open', { gain: 0.56, rate: 1.0 });
     },
 
     playClose() {
+      if (profile !== 'full') return;
       playClip('astral-close', { gain: 0.48, rate: 1.0 });
     },
 
     playToggle(isOn) {
+      if (profile !== 'full') return;
       if (isOn) {
         playClip('astral-toggle-on', { gain: 0.52, rate: 1.0 });
       } else {
@@ -572,6 +631,7 @@ export function createSoundEngine(options = {}) {
     },
 
     playSliderTick(norm01) {
+      if (profile !== 'full') return;
       const nowMs = Date.now();
       if (nowMs - lastTickAt < 52) return;
       lastTickAt = nowMs;
@@ -605,6 +665,52 @@ export function createSoundEngine(options = {}) {
       });
     },
 
+    playTaskComplete() {
+      if (destroyed || !enabled || !completionChime || volume <= 0.001) return;
+      const nowMs = Date.now();
+      if (nowMs - lastTaskCompleteAt < 1200) return;
+      lastTaskCompleteAt = nowMs;
+      playClip('effort-1-frost', {
+        gain: 0.42,
+        rate: 1.06,
+        lowpassHz: 7800,
+        allowHidden: true,
+        requireCompletionChime: true
+      });
+      playClip('effort-4-cosmos-hit', {
+        gain: 0.34,
+        rate: 1.18,
+        delay: 0.14,
+        duration: 1.2,
+        lowpassHz: 6200,
+        allowHidden: true,
+        requireCompletionChime: true
+      });
+    },
+
+    playApprovalNeeded() {
+      if (destroyed || !enabled || !completionChime || volume <= 0.001) return;
+      const nowMs = Date.now();
+      if (nowMs - lastApprovalAt < 1500) return;
+      lastApprovalAt = nowMs;
+      playClip('astral-open', {
+        gain: 0.44,
+        rate: 0.96,
+        lowpassHz: 7400,
+        allowHidden: true,
+        requireCompletionChime: true
+      });
+      playClip('effort-2-liquid', {
+        gain: 0.38,
+        rate: 1.12,
+        delay: 0.16,
+        duration: 0.95,
+        lowpassHz: 6800,
+        allowHidden: true,
+        requireCompletionChime: true
+      });
+    },
+
     setCosmosStream,
 
     getStats() {
@@ -613,7 +719,9 @@ export function createSoundEngine(options = {}) {
         decodedCount: decodedBuffers.size,
         cosmosStreaming: cosmosRunning,
         enabled,
-        volume
+        volume,
+        profile,
+        completionChime
       };
     },
 
@@ -622,9 +730,9 @@ export function createSoundEngine(options = {}) {
       destroyed = true;
       cosmosDesired = false;
       teardownCosmosNodes();
-      for (const src of activeOneShots) {
-        try { src.stop(); } catch {}
-        try { src.disconnect(); } catch {}
+      for (const shot of activeOneShots) {
+        try { shot.src.stop(); } catch {}
+        shot.cleanup();
       }
       activeOneShots.clear();
       decodedBuffers.clear();

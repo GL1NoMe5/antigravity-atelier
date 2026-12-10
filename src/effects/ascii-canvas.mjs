@@ -86,7 +86,7 @@ const MAX_DPR = 1.5;
 const MAX_ATLAS_DPR = 2;
 const RESIZE_DEBOUNCE_MS = 80;
 const ACTIVE_FPS = 24;
-const BLURRED_FPS = 8;
+const BLURRED_FPS = 3;
 
 // 24-slot clean pure 7-bit ASCII glyph strip:
 //   0..11 : 12-level shaded 3D surface density ramp (' .,:;-=+*#%@')
@@ -101,9 +101,23 @@ const NOOP_CONTROLLER = Object.freeze({
   setScene() {},
   setOpacity() {},
   setPalette() {},
-  setMode() {},
+  setPaused() {},
   setReducedMotion() {},
   refresh() {},
+  getDebugInfo() {
+    return {
+      renderer: 'none',
+      scene: 'off',
+      paused: false,
+      reducedMotion: false,
+      width: 0,
+      height: 0,
+      cols: 0,
+      rows: 0,
+      parallelCompile: false,
+      targetFps: 0
+    };
+  },
   destroy() {}
 });
 
@@ -130,7 +144,6 @@ layout(location = 1) out vec4 outMeta;
 
 uniform vec2 uRes;
 uniform float uTime;
-uniform float uMode; // 0 = agent, 1 = chat
 
 const float PI = 3.14159265;
 const float TAU = 6.28318530;
@@ -610,7 +623,7 @@ void main() {
     }
   }
 
-  col = vibrantTone(col * (1.02 + 0.04 * uMode), 1.16);
+  col = vibrantTone(col * 1.02, 1.16);
   outColor = vec4(col, asciiDens);
   outMeta = packMeta(viewN, metaDist, metaMat);
 }
@@ -1236,7 +1249,7 @@ void main() {
     }
   }
 
-  col = vibrantTone(col * (1.02 + 0.05 * uMode), 1.18);
+  col = vibrantTone(col * 1.02, 1.18);
   outColor = vec4(col, asciiDens);
   outMeta = packMeta(viewN, metaDist, metaMat);
 }
@@ -2566,10 +2579,11 @@ function createRenderTexture(gl, w, h, filter) {
 
 function createFallback2D(canvas, getState) {
   const ctx = canvas.getContext('2d');
-  if (!ctx) return { resize() {}, render() {}, destroy() {} };
+  if (!ctx) return { hasContext: false, resize() {}, render() {}, destroy() {} };
   let W = 0;
   let H = 0;
   return {
+    hasContext: true,
     resize(w, h, dpr) {
       W = w;
       H = h;
@@ -2613,7 +2627,6 @@ export function createAsciiBackground({
   container,
   scene = 'milkyway',
   opacity = 0.9,
-  mode = 'agent',
   reducedMotion = false
 } = {}) {
   if (!container || typeof document === 'undefined' || typeof window === 'undefined') {
@@ -2622,7 +2635,7 @@ export function createAsciiBackground({
 
   let currentScene = VALID_SCENES.has(scene) ? scene : 'milkyway';
   let currentOpacity = clamp(Number.isFinite(opacity) ? opacity : 0.9, 0, 1);
-  let currentMode = mode === 'chat' ? 'chat' : 'agent';
+  let paused = false;
   let userReduced = Boolean(reducedMotion);
   const mq = typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
   let osReduced = Boolean(mq && mq.matches);
@@ -2755,12 +2768,10 @@ export function createAsciiBackground({
     } else {
       entry.uniforms = {
         uRes: gl.getUniformLocation(entry.prog, 'uRes'),
-        uTime: gl.getUniformLocation(entry.prog, 'uTime'),
-        uMode: gl.getUniformLocation(entry.prog, 'uMode')
+        uTime: gl.getUniformLocation(entry.prog, 'uTime')
       };
       entry.lastW = -1;
       entry.lastH = -1;
-      entry.lastMode = -1;
       // Tiny 1x1 offscreen warmup draw primes D3D11 PSO before the user switches scenes
       if (fbo && vao) {
         bindVaoCached();
@@ -2769,7 +2780,6 @@ export function createAsciiBackground({
         useProgramCached(entry.prog);
         gl.uniform2f(entry.uniforms.uRes, 2, 2);
         gl.uniform1f(entry.uniforms.uTime, 1.0);
-        gl.uniform1f(entry.uniforms.uMode, 0.0);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
         bindFboCached(null);
         gl.flush();
@@ -2823,7 +2833,7 @@ export function createAsciiBackground({
         if (destroyed || contextLost) return;
         const entry = kickCompileScene(name);
         // When KHR_parallel_shader_compile is unavailable, finalize & warm PSO during idle boot
-        if (entry && !parallelExt && !document.hidden) {
+        if (entry && !parallelExt && !document.hidden && !paused) {
           pollProgramReady(entry, false);
         }
       }, delay);
@@ -2883,6 +2893,7 @@ export function createAsciiBackground({
 
   function resize() {
     const r = container.getBoundingClientRect();
+    if (r.width < 1 || r.height < 1) return false;
     const nw = Math.max(1, Math.round(r.width));
     const nh = Math.max(1, Math.round(r.height));
     const rawDpr = window.devicePixelRatio || 1;
@@ -2898,6 +2909,8 @@ export function createAsciiBackground({
       canvas.height = Math.max(1, Math.round(H * dpr));
       rebuildFboAndAtlas();
     } else if (fallback) {
+      cols = Math.max(1, Math.floor(W / 12));
+      rows = Math.max(1, Math.floor(H / 16));
       fallback.resize(W, H, dpr);
     }
     return true;
@@ -2937,7 +2950,6 @@ export function createAsciiBackground({
 
     const su = entry.uniforms;
     const pu = postEntry.uniforms;
-    const modeF = currentMode === 'chat' ? 1.0 : 0.0;
 
     bindVaoCached();
 
@@ -2949,10 +2961,6 @@ export function createAsciiBackground({
       gl.uniform2f(su.uRes, fboW, fboH);
       entry.lastW = fboW;
       entry.lastH = fboH;
-    }
-    if (entry.lastMode !== modeF) {
-      gl.uniform1f(su.uMode, modeF);
-      entry.lastMode = modeF;
     }
     gl.uniform1f(su.uTime, t);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -2997,7 +3005,7 @@ export function createAsciiBackground({
   function frame(now) {
     raf = 0;
     if (destroyed) return;
-    if (document.hidden || currentScene === 'off' || contextLost) {
+    if (document.hidden || currentScene === 'off' || contextLost || paused) {
       lastNow = 0;
       return;
     }
@@ -3035,7 +3043,7 @@ export function createAsciiBackground({
 
   function start() {
     if (destroyed || raf) return;
-    if (document.hidden || currentScene === 'off' || contextLost) return;
+    if (document.hidden || currentScene === 'off' || contextLost || paused) return;
     if (isReduced()) {
       const painted = renderFrame(simT);
       if (painted) return;
@@ -3081,7 +3089,7 @@ export function createAsciiBackground({
     if (!windowFocused) {
       windowFocused = true;
       lastNow = 0;
-      if (!document.hidden && currentScene !== 'off' && !contextLost) {
+      if (!document.hidden && currentScene !== 'off' && !contextLost && !paused) {
         start();
       }
     }
@@ -3099,11 +3107,11 @@ export function createAsciiBackground({
   let ro = null;
   if (typeof ResizeObserver === 'function') {
     ro = new ResizeObserver(() => {
-      if (destroyed) return;
+      if (destroyed || paused) return;
       if (resizeTimer) window.clearTimeout(resizeTimer);
       resizeTimer = window.setTimeout(() => {
         resizeTimer = 0;
-        if (destroyed) return;
+        if (destroyed || paused) return;
         if (resize()) {
           renderFrame(simT);
         }
@@ -3127,6 +3135,10 @@ export function createAsciiBackground({
       if (currentScene !== 'off') {
         kickCompileScene(currentScene);
       }
+      if (paused) {
+        stop();
+        return;
+      }
       const painted = renderFrame(simT);
       if (currentScene === 'off' || (isReduced() && painted)) {
         stop();
@@ -3143,23 +3155,66 @@ export function createAsciiBackground({
     setPalette() {
       // Scene drives palette automatically
     },
-    setMode(next) {
-      currentMode = next === 'chat' ? 'chat' : 'agent';
-      if (isReduced()) renderFrame(simT);
+    setPaused(next) {
+      const p = Boolean(next);
+      if (p === paused) return;
+      paused = p;
+      if (resizeTimer) {
+        window.clearTimeout(resizeTimer);
+        resizeTimer = 0;
+      }
+      if (paused) {
+        stop();
+        return;
+      }
+      if (!destroyed && !document.hidden && !contextLost) {
+        resize();
+        if (currentScene !== 'off') {
+          const painted = renderFrame(simT);
+          if (!isReduced() || !painted) {
+            lastNow = painted ? performance.now() : 0;
+            start();
+          }
+        }
+      }
     },
     setReducedMotion(next) {
       userReduced = Boolean(next);
       stop();
-      start();
+      if (!paused) start();
     },
     refresh() {
       if (resizeTimer) {
         window.clearTimeout(resizeTimer);
         resizeTimer = 0;
       }
-      W = 0;
-      resize();
+      if (paused) return;
+      const r = container.getBoundingClientRect();
+      if (r.width >= 1 && r.height >= 1) {
+        W = 0;
+        resize();
+      }
       renderFrame(simT);
+    },
+    getDebugInfo() {
+      const renderer = destroyed
+        ? 'none'
+        : (glReady && !contextLost ? 'webgl2' : (fallback && fallback.hasContext ? '2d' : 'none'));
+      const reduced = isReduced();
+      const hidden = typeof document !== 'undefined' && Boolean(document.hidden);
+      const active = !destroyed && !paused && !hidden && !contextLost && currentScene !== 'off' && !reduced;
+      return {
+        renderer,
+        scene: currentScene,
+        paused,
+        reducedMotion: reduced,
+        width: W,
+        height: H,
+        cols,
+        rows,
+        parallelCompile: Boolean(parallelExt),
+        targetFps: active ? (windowFocused ? ACTIVE_FPS : BLURRED_FPS) : 0
+      };
     },
     destroy() {
       if (destroyed) return;
